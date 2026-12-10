@@ -1,27 +1,45 @@
 
+import os
+from pathlib import Path
 from typing import Literal
 
-import ollama
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from backend.app.services.ai_service import generate_text
+
+
+# Load backend/.env
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+load_dotenv(ENV_FILE)
+
+
 app = FastAPI(
     title="ContentCraft AI",
     description="AI-powered content writing platform",
-    version="1.1.0"
+    version="2.0.0",
 )
 
-# Allow the React frontend to communicate with the backend.
+
+# Allow local frontend and configured production origins
+allowed_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173"
+    ).split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-MODEL = "qwen3.5:4b"
 
 
 class GenerateRequest(BaseModel):
@@ -58,12 +76,23 @@ class GenerateRequest(BaseModel):
 
 @app.get("/")
 def home():
-    return {"message": "Welcome to ContentCraft AI!"}
+    return {
+        "message": "Welcome to ContentCraft AI!",
+        "version": "2.0.0"
+    }
 
 
 @app.get("/health")
 def health():
-    return {"status": "healthy", "model": MODEL}
+    return {
+        "status": "healthy",
+        "provider": os.getenv("AI_PROVIDER", "ollama"),
+        "model": (
+            os.getenv("OLLAMA_MODEL", "qwen3.5:4b")
+            if os.getenv("AI_PROVIDER", "ollama").lower() == "ollama"
+            else os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+        )
+    }
 
 
 @app.post("/api/generate")
@@ -75,50 +104,38 @@ def generate_content(request: GenerateRequest):
             detail="Please provide a topic."
         )
 
-    length_instructions = {
-        "Short": "Write approximately 300-500 words.",
-        "Medium": "Write approximately 600-900 words.",
-        "Long": "Write approximately 1000-1500 words."
+    word_counts = {
+        "Short": "300-500 words",
+        "Medium": "600-900 words",
+        "Long": "1000-1500 words",
     }
 
-    system_prompt = f"""
-You are ContentCraft AI, a professional content writing assistant.
+    system_instruction = """
+    You are ContentCraft AI, a professional content writing assistant.
 
-Create high-quality content using these requirements:
+    Create high-quality, original, engaging, well-structured content.
+    Follow the user's requested content type, tone, length, and audience.
+    Use appropriate headings and paragraphs.
+    Avoid unnecessary repetition.
+    Do not invent statistics, sources, or quotations.
+    """
 
-Content type: {request.content_type}
-Writing tone: {request.tone}
-Target audience: {request.audience}
-Content length: {request.length}
+    user_prompt = f"""
+    Create content using the following requirements:
 
-Writing instructions:
-- {length_instructions[request.length]}
-- Make the content clear, engaging, and well-structured.
-- Use headings and paragraphs where appropriate.
-- Adapt vocabulary and explanations to the target audience.
-- Follow the selected content type and writing tone.
-- Avoid unnecessary repetition.
-- Return the finished content directly.
-"""
+    Topic: {request.topic}
+    Content type: {request.content_type}
+    Writing tone: {request.tone}
+    Target length: {word_counts[request.length]}
+    Target audience: {request.audience}
 
-    user_prompt = (
-        f"Create {request.content_type.lower()} content about "
-        f"the following topic:\n\n{request.topic}"
-    )
+    Write the complete content now.
+    """
 
     try:
-        response = ollama.chat(
-            model=MODEL,
-            messages=[
-                {
-                    "role": "system",
-                    "content": system_prompt
-                },
-                {
-                    "role": "user",
-                    "content": user_prompt
-                }
-            ]
+        content = generate_text(
+            system_instruction=system_instruction,
+            user_prompt=user_prompt
         )
 
         return {
@@ -127,11 +144,13 @@ Writing instructions:
             "tone": request.tone,
             "length": request.length,
             "audience": request.audience,
-            "content": response.message.content
+            "content": content
         }
 
     except Exception as error:
+        print(f"Content generation error: {type(error).__name__}: {error}")
+
         raise HTTPException(
             status_code=503,
-            detail=f"AI service unavailable: {str(error)}"
+            detail="AI service is currently unavailable. Please try again."
         )
