@@ -1,15 +1,16 @@
 
-import { useState } from "react";
-
+import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
-  Avatar,
+  AppBar,
   Box,
   Button,
   Chip,
   CircularProgress,
   Container,
+  CssBaseline,
   Divider,
+  Drawer,
   FormControl,
   IconButton,
   InputLabel,
@@ -18,23 +19,32 @@ import {
   Select,
   Stack,
   TextField,
+  ThemeProvider,
+  Toolbar,
   Tooltip,
   Typography,
+  createTheme,
 } from "@mui/material";
 
 import {
+  Add,
   AutoAwesome,
+  Brightness4,
+  Brightness7,
   ContentCopy,
-  DescriptionOutlined,
+  DeleteOutline,
+  DownloadOutlined,
   EditNote,
   History,
+  Menu as MenuIcon,
   MenuBook,
   Psychology,
-  SettingsOutlined,
 } from "@mui/icons-material";
 
 const API_URL =
   import.meta.env.VITE_API_URL || "http://localhost:8000";
+
+const HISTORY_KEY = "contentcraft-history-v1";
 
 interface GenerateResponse {
   topic: string;
@@ -45,21 +55,187 @@ interface GenerateResponse {
   content: string;
 }
 
+interface HistoryItem extends GenerateResponse {
+  id: string;
+  createdAt: string;
+}
+
+type Page = "writer" | "history" | "templates";
+
+const CONTENT_TYPES = [
+  "Blog Post",
+  "Essay",
+  "Social Media Post",
+  "Product Description",
+];
+
+const TONES = [
+  "Professional",
+  "Friendly",
+  "Persuasive",
+  "Academic",
+  "Creative",
+];
+
+const LENGTHS = ["Short", "Medium", "Long"];
+
+const AUDIENCES = [
+  "Beginners",
+  "Students",
+  "Professionals",
+  "General Readers",
+];
+
+const TEMPLATES = [
+  {
+    title: "Technology Blog",
+    description: "Write an informative technology blog article.",
+    topic: "The latest trends in artificial intelligence",
+    type: "Blog Post",
+    tone: "Professional",
+  },
+  {
+    title: "Educational Essay",
+    description: "Create a structured educational essay.",
+    topic: "The importance of learning programming",
+    type: "Essay",
+    tone: "Academic",
+  },
+  {
+    title: "Social Media Content",
+    description: "Create engaging social media content.",
+    topic: "Why learning new skills is important",
+    type: "Social Media Post",
+    tone: "Friendly",
+  },
+  {
+    title: "Product Marketing",
+    description: "Create persuasive product descriptions.",
+    topic: "A modern productivity application",
+    type: "Product Description",
+    tone: "Persuasive",
+  },
+];
+
+function loadHistory(): HistoryItem[] {
+  try {
+    return JSON.parse(
+      localStorage.getItem(HISTORY_KEY) || "[]"
+    ) as HistoryItem[];
+  } catch {
+    return [];
+  }
+}
+
 function App() {
-  // Input state
+  const [mode, setMode] = useState<"light" | "dark">(
+    () =>
+      localStorage.getItem("contentcraft-theme") === "dark"
+        ? "dark"
+        : "light"
+  );
+
+  const [page, setPage] = useState<Page>("writer");
+  const [mobileOpen, setMobileOpen] = useState(false);
+
   const [topic, setTopic] = useState("");
   const [contentType, setContentType] = useState("Blog Post");
   const [tone, setTone] = useState("Professional");
   const [length, setLength] = useState("Medium");
   const [audience, setAudience] = useState("General Readers");
 
-  // Output state
   const [article, setArticle] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [copied, setCopied] = useState(false);
 
-  // Generate article using the FastAPI backend
+  const [history, setHistory] = useState<HistoryItem[]>(loadHistory);
+
+  const dark = mode === "dark";
+
+  const theme = useMemo(
+    () =>
+      createTheme({
+        palette: {
+          mode,
+          primary: {
+            main: "#2563EB",
+            light: "#60A5FA",
+            dark: "#1D4ED8",
+          },
+          background: dark
+            ? {
+                default: "#0B1220",
+                paper: "#111C2E",
+              }
+            : {
+                default: "#F3F6FC",
+                paper: "#FFFFFF",
+              },
+          text: dark
+            ? {
+                primary: "#F8FAFC",
+                secondary: "#A8B5C7",
+              }
+            : {
+                primary: "#111827",
+                secondary: "#64748B",
+              },
+          divider: dark ? "#263449" : "#E5EAF3",
+        },
+        shape: {
+          borderRadius: 12,
+        },
+        typography: {
+          fontFamily: '"DM Sans", "Roboto", "Arial", sans-serif',
+          h4: {
+            fontWeight: 800,
+          },
+          h5: {
+            fontWeight: 800,
+          },
+          h6: {
+            fontWeight: 700,
+          },
+          button: {
+            textTransform: "none",
+            fontWeight: 700,
+          },
+        },
+        components: {
+          MuiButton: {
+            styleOverrides: {
+              root: {
+                textTransform: "none",
+                fontWeight: 700,
+                borderRadius: 10,
+              },
+            },
+          },
+          MuiPaper: {
+            styleOverrides: {
+              root: {
+                backgroundImage: "none",
+              },
+            },
+          },
+        },
+      }),
+    [mode, dark]
+  );
+
+  useEffect(() => {
+    localStorage.setItem("contentcraft-theme", mode);
+  }, [mode]);
+
+  useEffect(() => {
+    localStorage.setItem(
+      HISTORY_KEY,
+      JSON.stringify(history)
+    );
+  }, [history]);
+
   async function generateArticle() {
     if (!topic.trim()) {
       setError("Please enter a topic before generating.");
@@ -68,6 +244,7 @@ function App() {
 
     setLoading(true);
     setError("");
+    setSuccess("");
     setArticle("");
     setCopied(false);
 
@@ -86,16 +263,31 @@ function App() {
         }),
       });
 
-      const data = await response.json();
+      const data = (await response.json()) as GenerateResponse & {
+        detail?: string;
+      };
 
       if (!response.ok) {
         throw new Error(
-          data.detail || "Article generation failed."
+          data.detail || "Unable to generate content. Please try again."
         );
       }
 
-      const result = data as GenerateResponse;
-      setArticle(result.content);
+      if (!data.content) {
+        throw new Error("The AI service returned empty content.");
+      }
+
+      setArticle(data.content);
+
+      const newItem: HistoryItem = {
+        ...data,
+        id: `${Date.now()}`,
+        createdAt: new Date().toISOString(),
+      };
+
+      setHistory((previous) => [newItem, ...previous]);
+
+      setSuccess("Your content has been generated successfully.");
     } catch (err) {
       setError(
         err instanceof Error
@@ -107,649 +299,873 @@ function App() {
     }
   }
 
-  // Copy generated article
   async function copyArticle() {
+    if (!article) return;
+
     try {
       await navigator.clipboard.writeText(article);
       setCopied(true);
-      setError("");
+      setSuccess("Content copied to clipboard.");
     } catch {
-      setError("Unable to copy the article. Please copy it manually.");
+      setError("Unable to copy content. Please select and copy it manually.");
     }
   }
 
-  // Clear generated article
-  function clearArticle() {
-    setArticle("");
-    setCopied(false);
-    setError("");
+  function downloadArticle() {
+    if (!article) return;
+
+    const blob = new Blob([article], {
+      type: "text/plain;charset=utf-8",
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "contentcraft-article.txt";
+    link.click();
+
+    URL.revokeObjectURL(url);
   }
 
-  return (
+  function deleteHistoryItem(id: string) {
+    setHistory((previous) =>
+      previous.filter((item) => item.id !== id)
+    );
+  }
+
+  function openHistoryItem(item: HistoryItem) {
+    setTopic(item.topic);
+    setContentType(item.content_type);
+    setTone(item.tone);
+    setLength(item.length);
+    setAudience(item.audience);
+    setArticle(item.content);
+    setError("");
+    setSuccess("");
+    setPage("writer");
+  }
+
+  function useTemplate(template: (typeof TEMPLATES)[number]) {
+    setTopic(template.topic);
+    setContentType(template.type);
+    setTone(template.tone);
+    setLength("Medium");
+    setAudience("General Readers");
+    setArticle("");
+    setError("");
+    setSuccess("Template applied. You can now generate your content.");
+    setPage("writer");
+  }
+
+  const navigation = [
+    {
+      id: "writer" as Page,
+      label: "AI Writer",
+      icon: <EditNote />,
+    },
+    {
+      id: "history" as Page,
+      label: "Content History",
+      icon: <History />,
+    },
+    {
+      id: "templates" as Page,
+      label: "Writing Templates",
+      icon: <MenuBook />,
+    },
+  ];
+
+  const sidebar = (
     <Box
       sx={{
+        width: 250,
+        height: "100%",
         display: "flex",
-        minHeight: "100vh",
-        bgcolor: "#F7F8FC",
+        flexDirection: "column",
+        p: 2.5,
       }}
     >
-      {/* Sidebar */}
-      <Box
-        sx={{
-          width: 250,
-          bgcolor: "#19182B",
-          color: "white",
-          p: 3,
-          display: { xs: "none", md: "flex" },
-          flexDirection: "column",
-          flexShrink: 0,
-        }}
+      <Stack direction="row" alignItems="center" spacing={1.5} mb={4}>
+        <Box
+          sx={{
+            width: 42,
+            height: 42,
+            borderRadius: 2,
+            bgcolor: "primary.main",
+            display: "grid",
+            placeItems: "center",
+            color: "#fff",
+          }}
+        >
+          <AutoAwesome />
+        </Box>
+
+        <Box>
+          <Typography fontWeight={800} fontSize={17}>
+            ContentCraft
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            AI Writing Studio
+          </Typography>
+        </Box>
+      </Stack>
+
+      <Typography
+        variant="overline"
+        color="text.secondary"
+        sx={{ mb: 1, pl: 1 }}
       >
-        {/* Logo */}
-        <Stack direction="row" alignItems="center" spacing={1.5} mb={6}>
-          <Avatar
-            variant="rounded"
+        WORKSPACE
+      </Typography>
+
+      <Stack spacing={0.8}>
+        {navigation.map((item) => (
+          <Button
+            key={item.id}
+            fullWidth
+            startIcon={item.icon}
+            onClick={() => {
+              setPage(item.id);
+              setMobileOpen(false);
+              setError("");
+              setSuccess("");
+            }}
+            variant={page === item.id ? "contained" : "text"}
+            color={page === item.id ? "primary" : "inherit"}
             sx={{
-              bgcolor: "#8067F5",
-              width: 40,
-              height: 40,
-              borderRadius: 2,
+              justifyContent: "flex-start",
+              py: 1.3,
+              px: 1.5,
+              color:
+                page === item.id
+                  ? "#fff"
+                  : "text.secondary",
+              bgcolor:
+                page === item.id
+                  ? "primary.main"
+                  : "transparent",
+              "&:hover": {
+                bgcolor:
+                  page === item.id
+                    ? "primary.dark"
+                    : "action.hover",
+              },
             }}
           >
-            <AutoAwesome />
-          </Avatar>
+            {item.label}
+          </Button>
+        ))}
+      </Stack>
 
-          <Typography variant="h6" fontWeight={800}>
-            ContentCraft
-            <Box component="span" sx={{ color: "#A994FF" }}>
-              {" "}AI
-            </Box>
+      <Box sx={{ flexGrow: 1 }} />
+
+      <Paper
+        variant="outlined"
+        sx={{
+          p: 2,
+          borderColor: "divider",
+          bgcolor: "background.default",
+        }}
+      >
+        <Stack direction="row" alignItems="center" spacing={1}>
+          <Psychology color="primary" />
+          <Typography fontWeight={700} fontSize={14}>
+            AI Powered
           </Typography>
         </Stack>
 
         <Typography
           variant="caption"
-          sx={{
-            color: "#85839D",
-            fontWeight: 700,
-            letterSpacing: 1.5,
-            mb: 2,
-          }}
+          color="text.secondary"
+          display="block"
+          mt={1}
         >
-          WORKSPACE
+          Create high-quality content with your AI writing assistant.
         </Typography>
 
-        <Stack spacing={1}>
-          <Button
-            startIcon={<EditNote />}
-            fullWidth
-            sx={{
-              justifyContent: "flex-start",
-              bgcolor: "#302B50",
-              color: "white",
-              py: 1.3,
-              "&:hover": { bgcolor: "#39335F" },
-            }}
-          >
-            AI Writer
-          </Button>
+        <Chip
+          label="ContentCraft AI"
+          size="small"
+          color="primary"
+          variant="outlined"
+          sx={{ mt: 1.5 }}
+        />
+      </Paper>
+    </Box>
+  );
 
-          <Button
-            startIcon={<DescriptionOutlined />}
-            fullWidth
-            disabled
-            sx={{
-              justifyContent: "flex-start",
-              color: "#AAA8BD",
-              py: 1.3,
-            }}
-          >
-            My Documents
-          </Button>
+  return (
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
 
-          <Button
-            startIcon={<MenuBook />}
-            fullWidth
-            disabled
-            sx={{
-              justifyContent: "flex-start",
-              color: "#AAA8BD",
-              py: 1.3,
-            }}
-          >
-            Templates
-          </Button>
-
-          <Button
-            startIcon={<History />}
-            fullWidth
-            disabled
-            sx={{
-              justifyContent: "flex-start",
-              color: "#AAA8BD",
-              py: 1.3,
-            }}
-          >
-            History
-          </Button>
-        </Stack>
-
-        <Box sx={{ flexGrow: 1 }} />
-
-        {/* Local AI information */}
-        <Paper
-          elevation={0}
+      <Box
+        sx={{
+          minHeight: "100vh",
+          display: "flex",
+          bgcolor: "background.default",
+        }}
+      >
+        <Drawer
+          variant="permanent"
           sx={{
-            p: 2,
-            bgcolor: "#25233B",
-            color: "white",
-            borderRadius: 3,
+            display: { xs: "none", md: "block" },
+            width: 250,
+            flexShrink: 0,
+            "& .MuiDrawer-paper": {
+              width: 250,
+              boxSizing: "border-box",
+              borderRight: 1,
+              borderColor: "divider",
+              bgcolor: "background.paper",
+            },
           }}
         >
-          <Stack direction="row" spacing={1} alignItems="center">
-            <Psychology sx={{ color: "#A994FF" }} />
+          {sidebar}
+        </Drawer>
 
-            <Typography fontSize={13} fontWeight={700}>
-              Local AI Model
-            </Typography>
-          </Stack>
-
-          <Typography fontSize={12} color="#B8B5CB" mt={1}>
-            Qwen 3.5 4B
-          </Typography>
-
-          <Chip
-            label="Connected"
-            size="small"
-            sx={{
-              mt: 1.5,
-              color: "#63D9A8",
-              bgcolor: "#24473E",
-              fontSize: 10,
-            }}
-          />
-        </Paper>
-
-        <Button
-          startIcon={<SettingsOutlined />}
+        <Drawer
+          variant="temporary"
+          open={mobileOpen}
+          onClose={() => setMobileOpen(false)}
           sx={{
-            color: "#AAA8BD",
-            justifyContent: "flex-start",
-            mt: 2,
+            display: { xs: "block", md: "none" },
+            "& .MuiDrawer-paper": {
+              width: 250,
+              bgcolor: "background.paper",
+            },
           }}
         >
-          Settings
-        </Button>
-      </Box>
+          {sidebar}
+        </Drawer>
 
-      {/* Main workspace */}
-      <Box component="main" sx={{ flexGrow: 1, minWidth: 0 }}>
-        {/* Top navigation */}
-        <Box
-          sx={{
-            height: 72,
-            px: { xs: 2, md: 5 },
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            bgcolor: "white",
-            borderBottom: "1px solid #ECECF2",
-          }}
-        >
-          <Typography color="text.secondary" fontSize={13}>
-            Workspace / <strong>AI Writer</strong>
-          </Typography>
-
-          <Stack direction="row" alignItems="center" spacing={1.5}>
-            <Chip
-              icon={
-                <Box component="span" sx={{ color: "#21A67A !important" }}>
-                  ●
-                </Box>
-              }
-              label="Local AI"
-              size="small"
-              sx={{
-                bgcolor: "#E9F8F1",
-                color: "#18865F",
-                fontWeight: 600,
-              }}
-            />
-
-            <Avatar sx={{ width: 34, height: 34, bgcolor: "#8067F5" }}>
-              M
-            </Avatar>
-          </Stack>
-        </Box>
-
-        <Container maxWidth="xl" sx={{ py: { xs: 4, md: 6 } }}>
-          {/* Hero section */}
-          <Box textAlign="center" mb={5}>
-            <Chip
-              icon={<AutoAwesome />}
-              label="YOUR AI-POWERED WRITING WORKSPACE"
-              sx={{
-                bgcolor: "#EEEAFE",
-                color: "#7256E8",
-                fontWeight: 700,
-                letterSpacing: 0.5,
-                mb: 2,
-              }}
-            />
-
-            <Typography
-              variant="h3"
-              sx={{
-                fontWeight: 800,
-                fontSize: { xs: 32, md: 46 },
-                letterSpacing: -1.5,
-                color: "#202039",
-              }}
-            >
-              Turn your ideas into
-              <Box component="span" sx={{ color: "#8067F5" }}>
-                {" "}great content.
-              </Box>
-            </Typography>
-
-            <Typography
-              color="text.secondary"
-              sx={{
-                maxWidth: 580,
-                mx: "auto",
-                mt: 2,
-                lineHeight: 1.8,
-              }}
-            >
-              Create engaging articles and professional content with
-              your own locally powered AI writing assistant.
-            </Typography>
-          </Box>
-
-          {/* Editor and result */}
-          <Box
+        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+          <AppBar
+            position="sticky"
+            elevation={0}
+            color="inherit"
             sx={{
-              display: "grid",
-              gridTemplateColumns: {
-                xs: "1fr",
-                lg: "0.85fr 1.15fr",
-              },
-              gap: 3,
-              alignItems: "start",
+              borderBottom: 1,
+              borderColor: "divider",
+              bgcolor: "background.paper",
             }}
           >
-            {/* Input card */}
-            <Paper
-              elevation={0}
-              sx={{
-                p: { xs: 2.5, md: 3.5 },
-                border: "1px solid #ECECF3",
-                borderRadius: 4,
-                boxShadow: "0 10px 35px rgba(35,30,75,0.04)",
-              }}
-            >
-              <Stack
-                direction="row"
-                justifyContent="space-between"
-                mb={3}
+            <Toolbar sx={{ minHeight: "70px !important" }}>
+              <IconButton
+                onClick={() => setMobileOpen(true)}
+                sx={{ display: { md: "none" }, mr: 1 }}
               >
-                <Box>
-                  <Typography variant="h6" fontWeight={800}>
-                    Create new content
-                  </Typography>
+                <MenuIcon />
+              </IconButton>
 
-                  <Typography
-                    color="text.secondary"
-                    fontSize={13}
-                    mt={0.5}
-                  >
-                    What would you like to write today?
-                  </Typography>
-                </Box>
-
-                <AutoAwesome sx={{ color: "#8067F5", fontSize: 28 }} />
-              </Stack>
-
-              {/* Topic input */}
-              <Typography fontSize={12} fontWeight={700} mb={1}>
-                YOUR TOPIC
-              </Typography>
-
-              <TextField
-                fullWidth
-                multiline
-                minRows={6}
-                value={topic}
-                onChange={(event) => setTopic(event.target.value)}
-                placeholder="Example: How artificial intelligence is transforming education..."
-                sx={{
-                  "& .MuiOutlinedInput-root": {
-                    borderRadius: 2.5,
-                    bgcolor: "#FAFAFD",
-                    fontSize: 14,
-                    lineHeight: 1.8,
-                  },
-                }}
-              />
-
-              <Stack
-                direction="row"
-                justifyContent="space-between"
-                mt={1}
-              >
-                <Typography color="text.secondary" fontSize={11}>
-                  Describe your idea in a few sentences.
+              <Box sx={{ flexGrow: 1 }}>
+                <Typography fontWeight={800}>
+                  {page === "writer"
+                    ? "AI Writer"
+                    : page === "history"
+                      ? "Content History"
+                      : "Writing Templates"}
                 </Typography>
 
-                <Typography color="text.secondary" fontSize={11}>
-                  {topic.length} characters
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                >
+                  Your intelligent content creation workspace
                 </Typography>
-              </Stack>
-
-              {/* Writing settings */}
-              <Typography fontSize={12} fontWeight={700} mt={3} mb={1.5}>
-                WRITING SETTINGS
-              </Typography>
-
-              <Box
-                sx={{
-                  display: "grid",
-                  gridTemplateColumns: {
-                    xs: "1fr",
-                    sm: "1fr 1fr",
-                  },
-                  gap: 2,
-                }}
-              >
-                {/* Content type */}
-                <FormControl fullWidth size="small">
-                  <InputLabel>Content Type</InputLabel>
-
-                  <Select
-                    value={contentType}
-                    label="Content Type"
-                    onChange={(event) =>
-                      setContentType(event.target.value)
-                    }
-                  >
-                    <MenuItem value="Blog Post">Blog Post</MenuItem>
-                    <MenuItem value="Essay">Essay</MenuItem>
-                    <MenuItem value="Social Media Post">
-                      Social Media Post
-                    </MenuItem>
-                    <MenuItem value="Product Description">
-                      Product Description
-                    </MenuItem>
-                  </Select>
-                </FormControl>
-
-                {/* Writing tone */}
-                <FormControl fullWidth size="small">
-                  <InputLabel>Writing Tone</InputLabel>
-
-                  <Select
-                    value={tone}
-                    label="Writing Tone"
-                    onChange={(event) => setTone(event.target.value)}
-                  >
-                    <MenuItem value="Professional">Professional</MenuItem>
-                    <MenuItem value="Friendly">Friendly</MenuItem>
-                    <MenuItem value="Persuasive">Persuasive</MenuItem>
-                    <MenuItem value="Academic">Academic</MenuItem>
-                    <MenuItem value="Creative">Creative</MenuItem>
-                  </Select>
-                </FormControl>
-
-                {/* Article length */}
-                <FormControl fullWidth size="small">
-                  <InputLabel>Article Length</InputLabel>
-
-                  <Select
-                    value={length}
-                    label="Article Length"
-                    onChange={(event) => setLength(event.target.value)}
-                  >
-                    <MenuItem value="Short">Short</MenuItem>
-                    <MenuItem value="Medium">Medium</MenuItem>
-                    <MenuItem value="Long">Long</MenuItem>
-                  </Select>
-                </FormControl>
-
-                {/* Target audience */}
-                <FormControl fullWidth size="small">
-                  <InputLabel>Target Audience</InputLabel>
-
-                  <Select
-                    value={audience}
-                    label="Target Audience"
-                    onChange={(event) =>
-                      setAudience(event.target.value)
-                    }
-                  >
-                    <MenuItem value="Beginners">Beginners</MenuItem>
-                    <MenuItem value="Students">Students</MenuItem>
-                    <MenuItem value="Professionals">
-                      Professionals
-                    </MenuItem>
-                    <MenuItem value="General Readers">
-                      General Readers
-                    </MenuItem>
-                  </Select>
-                </FormControl>
               </Box>
 
-              {/* Error message */}
-              {error && (
-                <Alert severity="error" sx={{ mt: 2 }}>
-                  {error}
-                </Alert>
-              )}
+              <Tooltip title={dark ? "Light mode" : "Dark mode"}>
+                <IconButton
+                  onClick={() =>
+                    setMode(dark ? "light" : "dark")
+                  }
+                  color="primary"
+                >
+                  {dark ? <Brightness7 /> : <Brightness4 />}
+                </IconButton>
+              </Tooltip>
+            </Toolbar>
+          </AppBar>
 
-              {/* Generate button */}
-              <Button
-                fullWidth
-                variant="contained"
-                size="large"
-                startIcon={
-                  loading ? (
-                    <CircularProgress size={18} color="inherit" />
-                  ) : (
-                    <AutoAwesome />
-                  )
-                }
-                onClick={generateArticle}
-                disabled={loading}
-                sx={{
-                  mt: 3,
-                  py: 1.7,
-                  borderRadius: 2.5,
-                  textTransform: "none",
-                  fontWeight: 700,
-                  fontSize: 14,
-                  background:
-                    "linear-gradient(100deg, #8067F5, #6550D8)",
-                  boxShadow: "0 7px 18px rgba(128,103,245,0.25)",
-                  "&:hover": {
-                    background:
-                      "linear-gradient(100deg, #7057E8, #5541C8)",
-                  },
-                }}
+          <Container
+            maxWidth="xl"
+            sx={{ py: { xs: 3, md: 4 } }}
+          >
+            {error && (
+              <Alert
+                severity="error"
+                sx={{ mb: 2 }}
+                onClose={() => setError("")}
               >
-                {loading ? "Generating your content..." : "Generate Content"}
-              </Button>
+                {error}
+              </Alert>
+            )}
 
-              <Divider sx={{ my: 2.5 }} />
-
-              <Stack direction="row" justifyContent="space-between">
-                <Typography color="text.secondary" fontSize={11}>
-                  Powered by Qwen 3.5 4B
-                </Typography>
-
-                <Typography color="success.main" fontSize={11}>
-                  ● Private local generation
-                </Typography>
-              </Stack>
-            </Paper>
-
-            {/* Output card */}
-            <Paper
-              elevation={0}
-              sx={{
-                p: { xs: 2.5, md: 3.5 },
-                minHeight: 450,
-                border: "1px solid #ECECF3",
-                borderRadius: 4,
-                boxShadow: "0 10px 35px rgba(35,30,75,0.04)",
-              }}
-            >
-              <Stack
-                direction="row"
-                alignItems="center"
-                justifyContent="space-between"
-                mb={2.5}
+            {success && (
+              <Alert
+                severity="success"
+                sx={{ mb: 2 }}
+                onClose={() => setSuccess("")}
               >
+                {success}
+              </Alert>
+            )}
+
+            {page === "writer" && (
+              <Stack spacing={3}>
                 <Box>
-                  <Typography variant="h6" fontWeight={800}>
-                    Your content
+                  <Chip
+                    icon={<AutoAwesome />}
+                    label="AI CONTENT GENERATOR"
+                    color="primary"
+                    variant="outlined"
+                    sx={{ mb: 2 }}
+                  />
+
+                  <Typography variant="h4" gutterBottom>
+                    Create something amazing.
                   </Typography>
 
-                  <Typography
-                    color="text.secondary"
-                    fontSize={13}
-                    mt={0.5}
-                  >
-                    Your generated content will appear here.
+                  <Typography color="text.secondary">
+                    Turn your ideas into professional content with
+                    ContentCraft AI.
                   </Typography>
                 </Box>
 
-                {article && (
-                  <Stack direction="row" spacing={1}>
-                    <Button
-                      size="small"
-                      color="inherit"
-                      onClick={clearArticle}
-                      sx={{ textTransform: "none" }}
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: {
+                      xs: "1fr",
+                      lg: "minmax(0, 1fr) minmax(0, 1fr)",
+                    },
+                    gap: 3,
+                    alignItems: "start",
+                  }}
+                >
+                  <Paper
+                    elevation={0}
+                    sx={{
+                      p: { xs: 2, md: 3 },
+                      border: 1,
+                      borderColor: "divider",
+                    }}
+                  >
+                    <Stack spacing={2.5}>
+                      <Box>
+                        <Typography variant="h6">
+                          Content settings
+                        </Typography>
+                        <Typography
+                          variant="body2"
+                          color="text.secondary"
+                        >
+                          Describe what you want the AI to write.
+                        </Typography>
+                      </Box>
+
+                      <TextField
+                        label="What would you like to write about?"
+                        placeholder="Example: The future of artificial intelligence..."
+                        value={topic}
+                        onChange={(event) =>
+                          setTopic(event.target.value)
+                        }
+                        multiline
+                        minRows={4}
+                        fullWidth
+                        inputProps={{ maxLength: 2000 }}
+                        helperText={`${topic.length}/2000 characters`}
+                      />
+
+                      <FormControl fullWidth>
+                        <InputLabel>Content type</InputLabel>
+                        <Select
+                          value={contentType}
+                          label="Content type"
+                          onChange={(event) =>
+                            setContentType(event.target.value)
+                          }
+                        >
+                          {CONTENT_TYPES.map((value) => (
+                            <MenuItem key={value} value={value}>
+                              {value}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+
+                      <FormControl fullWidth>
+                        <InputLabel>Writing tone</InputLabel>
+                        <Select
+                          value={tone}
+                          label="Writing tone"
+                          onChange={(event) =>
+                            setTone(event.target.value)
+                          }
+                        >
+                          {TONES.map((value) => (
+                            <MenuItem key={value} value={value}>
+                              {value}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+
+                      <FormControl fullWidth>
+                        <InputLabel>Content length</InputLabel>
+                        <Select
+                          value={length}
+                          label="Content length"
+                          onChange={(event) =>
+                            setLength(event.target.value)
+                          }
+                        >
+                          {LENGTHS.map((value) => (
+                            <MenuItem key={value} value={value}>
+                              {value}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+
+                      <FormControl fullWidth>
+                        <InputLabel>Target audience</InputLabel>
+                        <Select
+                          value={audience}
+                          label="Target audience"
+                          onChange={(event) =>
+                            setAudience(event.target.value)
+                          }
+                        >
+                          {AUDIENCES.map((value) => (
+                            <MenuItem key={value} value={value}>
+                              {value}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+
+                      <Button
+                        variant="contained"
+                        size="large"
+                        fullWidth
+                        onClick={generateArticle}
+                        disabled={loading || !topic.trim()}
+                        startIcon={
+                          loading ? (
+                            <CircularProgress
+                              size={18}
+                              color="inherit"
+                            />
+                          ) : (
+                            <AutoAwesome />
+                          )
+                        }
+                        sx={{ py: 1.5 }}
+                      >
+                        {loading
+                          ? "Generating content..."
+                          : "Generate Content"}
+                      </Button>
+
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        textAlign="center"
+                      >
+                        AI-generated content may need review before
+                        publication.
+                      </Typography>
+                    </Stack>
+                  </Paper>
+
+                  <Paper
+                    elevation={0}
+                    sx={{
+                      p: { xs: 2, md: 3 },
+                      border: 1,
+                      borderColor: "divider",
+                      minHeight: 520,
+                    }}
+                  >
+                    <Stack
+                      direction="row"
+                      alignItems="center"
+                      justifyContent="space-between"
+                      spacing={1}
+                      mb={2}
                     >
-                      Clear
-                    </Button>
+                      <Box>
+                        <Typography variant="h6">
+                          Your generated content
+                        </Typography>
+                        <Typography
+                          variant="body2"
+                          color="text.secondary"
+                        >
+                          Your result will appear here.
+                        </Typography>
+                      </Box>
 
-                    <Tooltip title="Copy article">
-                      <IconButton
-                        onClick={copyArticle}
+                      {article && (
+                        <Stack direction="row" spacing={0.5}>
+                          <Tooltip title="Copy content">
+                            <IconButton
+                              color="primary"
+                              onClick={copyArticle}
+                            >
+                              <ContentCopy />
+                            </IconButton>
+                          </Tooltip>
+
+                          <Tooltip title="Download as text">
+                            <IconButton
+                              color="primary"
+                              onClick={downloadArticle}
+                            >
+                              <DownloadOutlined />
+                            </IconButton>
+                          </Tooltip>
+                        </Stack>
+                      )}
+                    </Stack>
+
+                    <Divider sx={{ mb: 2 }} />
+
+                    {loading ? (
+                      <Stack
+                        alignItems="center"
+                        justifyContent="center"
+                        spacing={2}
+                        sx={{ minHeight: 350 }}
+                      >
+                        <CircularProgress />
+                        <Typography color="text.secondary">
+                          Your AI assistant is writing...
+                        </Typography>
+                      </Stack>
+                    ) : article ? (
+                      <Box>
+                        <Stack
+                          direction="row"
+                          spacing={1}
+                          mb={2}
+                          flexWrap="wrap"
+                        >
+                          <Chip
+                            size="small"
+                            label={contentType}
+                            color="primary"
+                          />
+                          <Chip
+                            size="small"
+                            label={tone}
+                            variant="outlined"
+                          />
+                          {copied && (
+                            <Chip
+                              size="small"
+                              label="Copied"
+                              color="success"
+                            />
+                          )}
+                        </Stack>
+
+                        <Typography
+                          sx={{
+                            whiteSpace: "pre-wrap",
+                            lineHeight: 1.9,
+                            overflowWrap: "anywhere",
+                          }}
+                        >
+                          {article}
+                        </Typography>
+                      </Box>
+                    ) : (
+                      <Stack
+                        alignItems="center"
+                        justifyContent="center"
+                        spacing={2}
                         sx={{
-                          color: "#8067F5",
-                          bgcolor: "#F1EEFF",
+                          minHeight: 350,
+                          textAlign: "center",
                         }}
                       >
-                        <ContentCopy />
-                      </IconButton>
-                    </Tooltip>
+                        <Box
+                          sx={{
+                            width: 75,
+                            height: 75,
+                            borderRadius: "50%",
+                            bgcolor: "action.hover",
+                            display: "grid",
+                            placeItems: "center",
+                            color: "primary.main",
+                          }}
+                        >
+                          <AutoAwesome sx={{ fontSize: 36 }} />
+                        </Box>
+
+                        <Typography fontWeight={700}>
+                          Ready to create?
+                        </Typography>
+
+                        <Typography
+                          variant="body2"
+                          color="text.secondary"
+                          maxWidth={260}
+                        >
+                          Enter your topic, select your preferences,
+                          and generate your first article.
+                        </Typography>
+                      </Stack>
+                    )}
+                  </Paper>
+                </Box>
+              </Stack>
+            )}
+
+            {page === "history" && (
+              <Stack spacing={3}>
+                <Box>
+                  <Typography variant="h4" gutterBottom>
+                    Your content history
+                  </Typography>
+                  <Typography color="text.secondary">
+                    Review and reuse your previously generated content.
+                  </Typography>
+                </Box>
+
+                {history.length === 0 ? (
+                  <Paper
+                    elevation={0}
+                    sx={{
+                      p: 5,
+                      textAlign: "center",
+                      border: 1,
+                      borderColor: "divider",
+                    }}
+                  >
+                    <History
+                      color="primary"
+                      sx={{ fontSize: 45, mb: 1 }}
+                    />
+                    <Typography variant="h6">
+                      No content yet
+                    </Typography>
+                    <Typography color="text.secondary" mb={2}>
+                      Your generated articles will appear here.
+                    </Typography>
+                    <Button
+                      variant="contained"
+                      onClick={() => setPage("writer")}
+                    >
+                      Start writing
+                    </Button>
+                  </Paper>
+                ) : (
+                  <Stack spacing={2}>
+                    {history.map((item) => (
+                      <Paper
+                        key={item.id}
+                        elevation={0}
+                        sx={{
+                          p: 2.5,
+                          border: 1,
+                          borderColor: "divider",
+                        }}
+                      >
+                        <Stack
+                          direction={{
+                            xs: "column",
+                            sm: "row",
+                          }}
+                          justifyContent="space-between"
+                          spacing={2}
+                        >
+                          <Box sx={{ minWidth: 0 }}>
+                            <Typography
+                              variant="h6"
+                              sx={{ overflowWrap: "anywhere" }}
+                            >
+                              {item.topic}
+                            </Typography>
+
+                            <Stack
+                              direction="row"
+                              spacing={1}
+                              flexWrap="wrap"
+                              mt={1}
+                            >
+                              <Chip
+                                size="small"
+                                label={item.content_type}
+                                color="primary"
+                              />
+                              <Chip
+                                size="small"
+                                label={item.tone}
+                                variant="outlined"
+                              />
+                            </Stack>
+
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                              display="block"
+                              mt={1}
+                            >
+                              {new Date(
+                                item.createdAt
+                              ).toLocaleString()}
+                            </Typography>
+                          </Box>
+
+                          <Stack
+                            direction="row"
+                            alignItems="center"
+                            spacing={1}
+                          >
+                            <Button
+                              variant="outlined"
+                              onClick={() => openHistoryItem(item)}
+                            >
+                              Open
+                            </Button>
+
+                            <Tooltip title="Delete">
+                              <IconButton
+                                color="error"
+                                onClick={() =>
+                                  deleteHistoryItem(item.id)
+                                }
+                              >
+                                <DeleteOutline />
+                              </IconButton>
+                            </Tooltip>
+                          </Stack>
+                        </Stack>
+                      </Paper>
+                    ))}
                   </Stack>
                 )}
               </Stack>
+            )}
 
-              <Divider />
-
-              {/* Loading state */}
-              {loading ? (
-                <Stack
-                  alignItems="center"
-                  justifyContent="center"
-                  sx={{ minHeight: 330 }}
-                  spacing={2}
-                >
-                  <CircularProgress sx={{ color: "#8067F5" }} />
-
-                  <Typography fontWeight={700}>
-                    Creating your content...
+            {page === "templates" && (
+              <Stack spacing={3}>
+                <Box>
+                  <Typography variant="h4" gutterBottom>
+                    Writing templates
                   </Typography>
-
-                  <Typography color="text.secondary" fontSize={13}>
-                    Your local AI model is generating content.
+                  <Typography color="text.secondary">
+                    Start faster with ready-to-use writing ideas.
                   </Typography>
-                </Stack>
-              ) : article ? (
-                /* Generated article */
-                <Box sx={{ py: 2 }}>
-                  {copied && (
-                    <Alert severity="success" sx={{ mb: 2 }}>
-                      Content copied to clipboard.
-                    </Alert>
-                  )}
-
-                  <Typography
-                    component="div"
-                    sx={{
-                      whiteSpace: "pre-wrap",
-                      overflowWrap: "anywhere",
-                      fontSize: 14,
-                      lineHeight: 2,
-                      color: "#42435A",
-                    }}
-                  >
-                    {article}
-                  </Typography>
-
-                  <Button
-                    onClick={copyArticle}
-                    startIcon={<ContentCopy />}
-                    sx={{ mt: 3, textTransform: "none" }}
-                  >
-                    Copy content
-                  </Button>
                 </Box>
-              ) : (
-                /* Empty state */
-                <Stack
-                  alignItems="center"
-                  justifyContent="center"
+
+                <Box
                   sx={{
-                    minHeight: 330,
-                    textAlign: "center",
+                    display: "grid",
+                    gridTemplateColumns: {
+                      xs: "1fr",
+                      sm: "repeat(2, minmax(0, 1fr))",
+                      lg: "repeat(2, minmax(0, 1fr))",
+                    },
+                    gap: 2.5,
                   }}
-                  spacing={2}
                 >
-                  <Avatar
-                    sx={{
-                      width: 68,
-                      height: 68,
-                      bgcolor: "#F0EDFF",
-                      color: "#8067F5",
-                    }}
-                  >
-                    <AutoAwesome fontSize="large" />
-                  </Avatar>
+                  {TEMPLATES.map((template) => (
+                    <Paper
+                      key={template.title}
+                      elevation={0}
+                      sx={{
+                        p: 3,
+                        border: 1,
+                        borderColor: "divider",
+                      }}
+                    >
+                      <Box
+                        sx={{
+                          width: 45,
+                          height: 45,
+                          borderRadius: 2,
+                          bgcolor: "action.hover",
+                          color: "primary.main",
+                          display: "grid",
+                          placeItems: "center",
+                          mb: 2,
+                        }}
+                      >
+                        <MenuBook />
+                      </Box>
 
-                  <Typography fontWeight={700}>
-                    Your next great article starts here.
-                  </Typography>
+                      <Typography variant="h6" gutterBottom>
+                        {template.title}
+                      </Typography>
 
-                  <Typography
-                    color="text.secondary"
-                    fontSize={13}
-                    maxWidth={260}
-                  >
-                    Enter your topic, choose your writing settings,
-                    and let ContentCraft AI turn your idea into
-                    engaging content.
-                  </Typography>
-                </Stack>
-              )}
-            </Paper>
-          </Box>
+                      <Typography
+                        color="text.secondary"
+                        variant="body2"
+                        mb={2}
+                      >
+                        {template.description}
+                      </Typography>
 
-          {/* Footer */}
-          <Typography
-            textAlign="center"
-            color="text.secondary"
-            fontSize={11}
-            mt={5}
-          >
-            ContentCraft AI · Built with React, Material UI, FastAPI and Ollama
-          </Typography>
-        </Container>
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        mb={2}
+                        flexWrap="wrap"
+                      >
+                        <Chip
+                          size="small"
+                          label={template.type}
+                          color="primary"
+                          variant="outlined"
+                        />
+                        <Chip
+                          size="small"
+                          label={template.tone}
+                          variant="outlined"
+                        />
+                      </Stack>
+
+                      <Button
+                        variant="contained"
+                        fullWidth
+                        startIcon={<Add />}
+                        onClick={() => useTemplate(template)}
+                      >
+                        Use template
+                      </Button>
+                    </Paper>
+                  ))}
+                </Box>
+              </Stack>
+            )}
+
+            <Box
+              sx={{
+                mt: 5,
+                pt: 2,
+                borderTop: 1,
+                borderColor: "divider",
+              }}
+            >
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                textAlign="center"
+                display="block"
+              >
+                ContentCraft AI · AI-powered content creation
+              </Typography>
+            </Box>
+          </Container>
+        </Box>
       </Box>
-    </Box>
+    </ThemeProvider>
   );
 }
 
