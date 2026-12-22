@@ -1,5 +1,7 @@
 
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
+
 import {
   Alert,
   AppBar,
@@ -36,7 +38,6 @@ import {
   Article,
   ArticleOutlined,
   ArrowForward,
-  CalendarToday,
   CheckCircleOutline,
   ChevronLeft,
   ChevronRight,
@@ -96,6 +97,8 @@ type Page =
   | "Favorites"
   | "Settings"
   | "About";
+
+type DashboardRange = "7days" | "30days" | "all";
 
 interface ContentItem {
   id: string;
@@ -162,7 +165,7 @@ const navigationGroups: {
   title: string;
   items: {
     label: Page;
-    icon: React.ReactNode;
+    icon: ReactNode;
   }[];
 }[] = [
   {
@@ -225,6 +228,9 @@ function App() {
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  const [dashboardRange, setDashboardRange] =
+    useState<DashboardRange>("7days");
 
   const theme = useMemo(
     () =>
@@ -548,14 +554,12 @@ function App() {
                           fontSize: 13,
                           fontWeight: selected ? 800 : 600,
                           transition: "all 200ms ease",
-
                           "& .MuiButton-startIcon": {
                             margin: collapsed ? 0 : "0 12px 0 0",
                             "& svg": {
                               fontSize: 21,
                             },
                           },
-
                           "&:hover": {
                             bgcolor: selected ? "#1D4ED8" : "#17365F",
                           },
@@ -613,17 +617,129 @@ function App() {
     );
   };
 
-  const recentItems = history.slice(0, 5);
+  // Dashboard analytics
+  const filteredHistory = useMemo(() => {
+    if (dashboardRange === "all") {
+      return history;
+    }
+
+    const days = dashboardRange === "7days" ? 7 : 30;
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+
+    return history.filter((item) => {
+      const created = new Date(item.createdAt).getTime();
+      return Number.isFinite(created) && created >= cutoff;
+    });
+  }, [history, dashboardRange]);
+
+  const recentItems = filteredHistory.slice(0, 5);
 
   const lastSevenDays = history.filter((item) => {
     const created = new Date(item.createdAt).getTime();
-    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
 
-    return Number.isFinite(created) && created >= sevenDaysAgo;
+    return Number.isFinite(created) && created >= cutoff;
   }).length;
 
+  const averageWords = filteredHistory.length
+    ? Math.round(
+        filteredHistory.reduce(
+          (total, item) =>
+            total +
+            item.content.trim().split(/\s+/).filter(Boolean).length,
+          0
+        ) / filteredHistory.length
+      )
+    : 0;
+
+  const weeklyActivity = useMemo(() => {
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = new Date();
+      date.setHours(0, 0, 0, 0);
+      date.setDate(date.getDate() - (6 - index));
+
+      const key = [
+        date.getFullYear(),
+        date.getMonth(),
+        date.getDate(),
+      ].join("-");
+
+      const count = history.filter((item) => {
+        const created = new Date(item.createdAt);
+
+        if (Number.isNaN(created.getTime())) {
+          return false;
+        }
+
+        const createdKey = [
+          created.getFullYear(),
+          created.getMonth(),
+          created.getDate(),
+        ].join("-");
+
+        return createdKey === key;
+      }).length;
+
+      return {
+        label: date.toLocaleDateString("en-US", {
+          weekday: "short",
+        }),
+        count,
+      };
+    });
+  }, [history]);
+
+  const weeklyMaximum = Math.max(
+    1,
+    ...weeklyActivity.map((day) => day.count)
+  );
+
+  const contentTypeStats = useMemo(() => {
+    const types: ContentType[] = [
+      "Blog Post",
+      "Essay",
+      "Social Media Post",
+      "Product Description",
+    ];
+
+    return types.map((type) => {
+      const count = filteredHistory.filter(
+        (item) => item.content_type === type
+      ).length;
+
+      return {
+        label: type,
+        count,
+        percentage: filteredHistory.length
+          ? Math.round((count / filteredHistory.length) * 100)
+          : 0,
+      };
+    });
+  }, [filteredHistory]);
+
+  const toneStats = useMemo(() => {
+    const tones: Tone[] = [
+      "Professional",
+      "Friendly",
+      "Persuasive",
+      "Academic",
+      "Creative",
+    ];
+
+    return tones
+      .map((tone) => ({
+        label: tone,
+        count: filteredHistory.filter(
+          (item) => item.tone === tone
+        ).length,
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [filteredHistory]);
+
+  // Home dashboard
   const renderHome = () => (
     <Stack spacing={3}>
+      {/* Welcome banner */}
       <Box
         sx={{
           borderRadius: 4,
@@ -654,9 +770,9 @@ function App() {
             Welcome to ContentCraft AI
           </Typography>
 
-          <Typography sx={{ color: "#D9E8FF", fontSize: 16, maxWidth: 620 }}>
-            Turn your ideas into clear, engaging content. Create, organize, and
-            manage your AI-powered writing from one workspace.
+          <Typography sx={{ color: "#D9E8FF", fontSize: 16 }}>
+            Track your writing performance, explore your activity,
+            and create better content with AI.
           </Typography>
 
           <Button
@@ -685,6 +801,46 @@ function App() {
         />
       </Box>
 
+      {/* Dashboard heading and filters */}
+      <Stack
+        direction={{ xs: "column", sm: "row" }}
+        justifyContent="space-between"
+        alignItems={{ xs: "flex-start", sm: "center" }}
+        gap={2}
+      >
+        <Box>
+          <Typography variant="h5" fontWeight={800}>
+            Dashboard Overview
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Monitor your content creation performance.
+          </Typography>
+        </Box>
+
+        <Stack direction="row" spacing={1}>
+          {([
+            { label: "7 Days", value: "7days" },
+            { label: "30 Days", value: "30days" },
+            { label: "All Time", value: "all" },
+          ] as const).map((range) => (
+            <Button
+              key={range.value}
+              size="small"
+              variant={
+                dashboardRange === range.value
+                  ? "contained"
+                  : "outlined"
+              }
+              onClick={() => setDashboardRange(range.value)}
+              sx={{ minWidth: 75 }}
+            >
+              {range.label}
+            </Button>
+          ))}
+        </Stack>
+      </Stack>
+
+      {/* KPI cards */}
       <Box
         sx={{
           display: "grid",
@@ -698,31 +854,31 @@ function App() {
         {[
           {
             label: "Total content",
-            value: history.length,
+            value: filteredHistory.length,
             icon: <Article />,
             color: "#2563EB",
-            note: "All generated items",
+            note: "In selected period",
+          },
+          {
+            label: "This week",
+            value: lastSevenDays,
+            icon: <TrendingUp />,
+            color: "#059669",
+            note: "Last 7 days",
           },
           {
             label: "Favorites",
             value: favoriteItems.length,
             icon: <Favorite />,
             color: "#DB2777",
-            note: "Saved for later",
+            note: "Saved content",
           },
           {
-            label: "Last 7 days",
-            value: lastSevenDays,
-            icon: <TrendingUp />,
-            color: "#059669",
-            note: "Recently generated",
-          },
-          {
-            label: "Templates",
-            value: templates.length,
-            icon: <CalendarToday />,
+            label: "Average words",
+            value: averageWords.toLocaleString(),
+            icon: <DescriptionOutlined />,
             color: "#7C3AED",
-            note: "Ready-to-use ideas",
+            note: "Per generated item",
           },
         ].map((stat) => (
           <Card key={stat.label}>
@@ -738,7 +894,10 @@ function App() {
                     {stat.label}
                   </Typography>
 
-                  <Typography variant="h4" sx={{ mt: 0.5, fontWeight: 800 }}>
+                  <Typography
+                    variant="h4"
+                    sx={{ mt: 0.5, fontWeight: 800 }}
+                  >
                     {stat.value}
                   </Typography>
                 </Box>
@@ -767,6 +926,228 @@ function App() {
         ))}
       </Box>
 
+      {/* Weekly activity chart */}
+      <Card>
+        <CardContent sx={{ p: { xs: 2, md: 3 } }}>
+          <Stack
+            direction="row"
+            justifyContent="space-between"
+            alignItems="center"
+            mb={3}
+          >
+            <Box>
+              <Typography variant="h6">Weekly Activity</Typography>
+              <Typography variant="body2" color="text.secondary">
+                Your daily content-generation trends.
+              </Typography>
+            </Box>
+
+            <Avatar sx={{ bgcolor: "action.hover", color: "primary.main" }}>
+              <TrendingUp />
+            </Avatar>
+          </Stack>
+
+          <Box
+            sx={{
+              height: 190,
+              display: "flex",
+              alignItems: "flex-end",
+              justifyContent: "space-around",
+              gap: 1,
+              px: { xs: 0, sm: 2 },
+              borderBottom: "1px solid",
+              borderColor: "divider",
+            }}
+          >
+            {weeklyActivity.map((day) => (
+              <Box
+                key={day.label}
+                sx={{
+                  flex: 1,
+                  height: "100%",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "flex-end",
+                  alignItems: "center",
+                  gap: 1,
+                }}
+              >
+                <Typography
+                  variant="caption"
+                  fontWeight={700}
+                  color="text.secondary"
+                >
+                  {day.count}
+                </Typography>
+
+                <Box
+                  sx={{
+                    width: "min(100%, 42px)",
+                    height: `${Math.max(
+                      5,
+                      (day.count / weeklyMaximum) * 125
+                    )}px`,
+                    bgcolor: day.count
+                      ? "primary.main"
+                      : "action.disabledBackground",
+                    borderRadius: "7px 7px 2px 2px",
+                    transition: "height 300ms ease",
+                  }}
+                />
+
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ pb: 1 }}
+                >
+                  {day.label}
+                </Typography>
+              </Box>
+            ))}
+          </Box>
+        </CardContent>
+      </Card>
+
+      {/* Content distribution and writing tones */}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: {
+            xs: "1fr",
+            lg: "1fr 1fr",
+          },
+          gap: 2.5,
+          alignItems: "stretch",
+        }}
+      >
+        <Card>
+          <CardContent sx={{ p: { xs: 2, md: 3 } }}>
+            <Typography variant="h6" mb={0.5}>
+              Content Distribution
+            </Typography>
+
+            <Typography variant="body2" color="text.secondary" mb={3}>
+              Breakdown by content type.
+            </Typography>
+
+            <Stack spacing={2.5}>
+              {contentTypeStats.map((item) => (
+                <Box key={item.label}>
+                  <Stack
+                    direction="row"
+                    justifyContent="space-between"
+                    mb={0.8}
+                  >
+                    <Typography variant="body2" fontWeight={600}>
+                      {item.label}
+                    </Typography>
+
+                    <Typography
+                      variant="body2"
+                      color="text.secondary"
+                      fontWeight={700}
+                    >
+                      {item.count} ({item.percentage}%)
+                    </Typography>
+                  </Stack>
+
+                  <Box
+                    sx={{
+                      height: 9,
+                      borderRadius: 10,
+                      bgcolor: "action.hover",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        height: "100%",
+                        width: `${item.percentage}%`,
+                        bgcolor: "primary.main",
+                        borderRadius: 10,
+                        transition: "width 300ms ease",
+                      }}
+                    />
+                  </Box>
+                </Box>
+              ))}
+            </Stack>
+
+            {filteredHistory.length === 0 && (
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                textAlign="center"
+                mt={2}
+              >
+                Generate content to see your distribution.
+              </Typography>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent sx={{ p: { xs: 2, md: 3 } }}>
+            <Typography variant="h6" mb={0.5}>
+              Writing Tone Analytics
+            </Typography>
+
+            <Typography variant="body2" color="text.secondary" mb={3}>
+              Your most-used writing styles.
+            </Typography>
+
+            <Stack spacing={2}>
+              {toneStats.map((item, index) => (
+                <Stack
+                  key={item.label}
+                  direction="row"
+                  alignItems="center"
+                  spacing={1.5}
+                >
+                  <Avatar
+                    sx={{
+                      width: 34,
+                      height: 34,
+                      bgcolor:
+                        index === 0
+                          ? "primary.main"
+                          : "action.hover",
+                      color:
+                        index === 0
+                          ? "#FFFFFF"
+                          : "text.secondary",
+                      fontSize: 13,
+                      fontWeight: 800,
+                    }}
+                  >
+                    {index + 1}
+                  </Avatar>
+
+                  <Box sx={{ flex: 1 }}>
+                    <Typography variant="body2" fontWeight={700}>
+                      {item.label}
+                    </Typography>
+
+                    <Typography variant="caption" color="text.secondary">
+                      {item.count} generated items
+                    </Typography>
+                  </Box>
+
+                  <Typography variant="body2" fontWeight={800}>
+                    {filteredHistory.length
+                      ? `${Math.round(
+                          (item.count / filteredHistory.length) * 100
+                        )}%`
+                      : "0%"}
+                  </Typography>
+                </Stack>
+              ))}
+            </Stack>
+          </CardContent>
+        </Card>
+      </Box>
+
+      {/* Recent content and quick actions */}
       <Box
         sx={{
           display: "grid",
@@ -788,7 +1169,7 @@ function App() {
               mb={2}
             >
               <Box>
-                <Typography variant="h6">Recent content</Typography>
+                <Typography variant="h6">Recent Content</Typography>
                 <Typography variant="body2" color="text.secondary">
                   Pick up where you left off.
                 </Typography>
@@ -888,7 +1269,7 @@ function App() {
           <Card>
             <CardContent sx={{ p: { xs: 2, md: 3 } }}>
               <Typography variant="h6" mb={0.5}>
-                Quick actions
+                Quick Actions
               </Typography>
 
               <Typography variant="body2" color="text.secondary" mb={2}>
@@ -950,8 +1331,8 @@ function App() {
               </Stack>
 
               <Typography variant="body2" color="text.secondary">
-                Use the AI Writer to generate content, save useful results to
-                Favorites, and return to previous work from History.
+                Generate content, save useful results to Favorites,
+                and return to previous work from History.
               </Typography>
 
               <Button
@@ -969,6 +1350,7 @@ function App() {
     </Stack>
   );
 
+  // AI Writer
   const renderAIWriter = () => (
     <Stack spacing={3}>
       <Box
@@ -1329,6 +1711,7 @@ function App() {
     </Stack>
   );
 
+  // Templates
   const renderTemplates = () => (
     <Stack spacing={3}>
       <Box>
@@ -1352,7 +1735,7 @@ function App() {
           <Card key={template.title}>
             <CardContent>
               <Avatar sx={{ bgcolor: "primary.main", mb: 2 }}>
-                <DescriptionOutlined />
+                <MenuBook />
               </Avatar>
 
               <Typography variant="h6" mb={1}>
@@ -1382,6 +1765,7 @@ function App() {
     </Stack>
   );
 
+  // History and favorites list
   const renderContentList = (items: ContentItem[]) => (
     <Stack spacing={2}>
       {items.length === 0 ? (
@@ -1460,6 +1844,7 @@ function App() {
     </Stack>
   );
 
+  // Settings
   const renderSettings = () => (
     <Card>
       <CardContent>
@@ -1495,6 +1880,7 @@ function App() {
     </Card>
   );
 
+  // About
   const renderAbout = () => (
     <Card>
       <CardContent sx={{ p: { xs: 3, md: 5 }, textAlign: "center" }}>
