@@ -33,27 +33,36 @@ import type { SelectChangeEvent } from "@mui/material/Select";
 
 import {
   AutoAwesome,
+  Article,
   ArticleOutlined,
+  ArrowForward,
+  CalendarToday,
+  CheckCircleOutline,
+  ChevronLeft,
+  ChevronRight,
   ContentCopy,
+  Create,
+  Dashboard,
+  DarkMode,
+  DeleteOutline,
+  DescriptionOutlined,
   Download,
   EditOutlined,
   Favorite,
   FavoriteBorder,
   History,
-  Home,
   InfoOutlined,
   LightMode,
-  DarkMode,
   MenuBook,
+  Menu,
   Refresh,
-  Settings,
-  DeleteOutline,
-  DescriptionOutlined,
   RocketLaunch,
-  CheckCircleOutline,
+  Settings,
+  TrendingUp,
 } from "@mui/icons-material";
 
-const DRAWER_WIDTH = 250;
+const DRAWER_WIDTH = 256;
+const COLLAPSED_DRAWER_WIDTH = 72;
 
 const API_URL =
   import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
@@ -81,6 +90,7 @@ type Audience =
 
 type Page =
   | "Home"
+  | "AI Writer"
   | "Templates"
   | "History"
   | "Favorites"
@@ -148,30 +158,50 @@ const templates: Template[] = [
   },
 ];
 
-const navigation: {
-  label: Page;
-  icon: React.ReactNode;
+const navigationGroups: {
+  title: string;
+  items: {
+    label: Page;
+    icon: React.ReactNode;
+  }[];
 }[] = [
-  { label: "Home", icon: <Home /> },
-  { label: "Templates", icon: <MenuBook /> },
-  { label: "History", icon: <History /> },
-  { label: "Favorites", icon: <Favorite /> },
-  { label: "Settings", icon: <Settings /> },
-  { label: "About", icon: <InfoOutlined /> },
+  {
+    title: "WORKSPACE",
+    items: [
+      { label: "Home", icon: <Dashboard /> },
+      { label: "AI Writer", icon: <Create /> },
+    ],
+  },
+  {
+    title: "LIBRARY",
+    items: [
+      { label: "Templates", icon: <MenuBook /> },
+      { label: "History", icon: <History /> },
+      { label: "Favorites", icon: <Favorite /> },
+    ],
+  },
+  {
+    title: "PREFERENCES",
+    items: [{ label: "Settings", icon: <Settings /> }],
+  },
+  {
+    title: "INFORMATION",
+    items: [{ label: "About", icon: <InfoOutlined /> }],
+  },
 ];
 
 function readStorage<T>(key: string, fallback: T): T {
   try {
     const saved = localStorage.getItem(key);
-    return saved ? JSON.parse(saved) as T : fallback;
+    return saved ? (JSON.parse(saved) as T) : fallback;
   } catch {
     return fallback;
   }
 }
 
 function App() {
-  const [darkMode, setDarkMode] = useState<boolean>(
-    () => readStorage("contentcraft-theme", false)
+  const [darkMode, setDarkMode] = useState<boolean>(() =>
+    readStorage("contentcraft-theme", false)
   );
 
   const [activePage, setActivePage] = useState<Page>("Home");
@@ -189,11 +219,12 @@ function App() {
   const [error, setError] = useState("");
   const [notification, setNotification] = useState("");
 
-  const [history, setHistory] = useState<ContentItem[]>(
-    () => readStorage("contentcraft-history", [])
+  const [history, setHistory] = useState<ContentItem[]>(() =>
+    readStorage("contentcraft-history", [])
   );
 
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const theme = useMemo(
     () =>
@@ -368,23 +399,19 @@ function App() {
     setLength(item.length);
     setAudience(item.audience);
     setGeneratedContent(item.content);
-    setActivePage("Home");
+    setActivePage("AI Writer");
   };
 
   const toggleFavorite = (id: string) => {
     setHistory((previous) =>
       previous.map((item) =>
-        item.id === id
-          ? { ...item, favorite: !item.favorite }
-          : item
+        item.id === id ? { ...item, favorite: !item.favorite } : item
       )
     );
   };
 
   const deleteHistoryItem = (id: string) => {
-    setHistory((previous) =>
-      previous.filter((item) => item.id !== id)
-    );
+    setHistory((previous) => previous.filter((item) => item.id !== id));
     setNotification("Content removed from history.");
   };
 
@@ -395,125 +422,554 @@ function App() {
     setLength(template.length);
     setAudience(template.audience);
     setGeneratedContent("");
-    setActivePage("Home");
+    setActivePage("AI Writer");
     setNotification(`${template.title} template selected.`);
   };
 
-  const drawerContent = (
-    <Box
-      sx={{
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-        bgcolor: "#0B1F46",
-        color: "#FFFFFF",
-        p: 2,
-      }}
-    >
+  const drawerContent = (isMobile = false) => {
+    const collapsed = isMobile ? false : sidebarCollapsed;
+
+    return (
       <Box
         sx={{
-          textAlign: "center",
-          py: 2.5,
-          mb: 2,
+          height: "100%",
+          width: collapsed ? COLLAPSED_DRAWER_WIDTH : DRAWER_WIDTH,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: collapsed ? "center" : "stretch",
+          bgcolor: "#0B1F46",
+          color: "#FFFFFF",
+          p: collapsed ? 1 : 2,
+          overflowX: "hidden",
+          overflowY: "auto",
+          transition: "width 220ms ease, padding 220ms ease",
+          boxSizing: "border-box",
         }}
       >
+        {/* Brand */}
         <Box
-          component="img"
-          src="/nex-ora-mark.png"
-          alt="NEX ORA Logo"
           sx={{
-            width: 92,
-            height: 92,
-            objectFit: "contain",
-            mb: 1,
+            textAlign: "center",
+            py: collapsed ? 2 : 2.5,
+            mb: 2,
+            width: "100%",
+            transition: "all 220ms ease",
           }}
-        />
-
-        <Typography
-          variant="h5"
-          fontWeight={900}
-          sx={{ color: "#FFFFFF", letterSpacing: 1 }}
         >
-          NEX <Box component="span" sx={{ color: "#60A5FA" }}>ORA</Box>
-        </Typography>
+          <Box
+            component="img"
+            src="/nex-ora-mark.png"
+            alt="NEX ORA Logo"
+            sx={{
+              width: collapsed ? 48 : 92,
+              height: collapsed ? 48 : 92,
+              objectFit: "contain",
+              mb: collapsed ? 0 : 1,
+              transition: "all 220ms ease",
+            }}
+          />
 
-        <Typography
-          variant="caption"
-          sx={{ color: "#C4D7F5", letterSpacing: 1 }}
-        >
-          BUILDING WHAT'S NEXT
-        </Typography>
-      </Box>
+          {!collapsed && (
+            <>
+              <Typography
+                variant="h5"
+                fontWeight={900}
+                sx={{ color: "#FFFFFF", letterSpacing: 1 }}
+              >
+                NEX{" "}
+                <Box component="span" sx={{ color: "#60A5FA" }}>
+                  ORA
+                </Box>
+              </Typography>
 
-      <Divider sx={{ borderColor: "#29446C", mb: 2 }} />
+              <Typography
+                variant="caption"
+                sx={{ color: "#C4D7F5", letterSpacing: 1 }}
+              >
+                BUILDING WHAT'S NEXT
+              </Typography>
+            </>
+          )}
+        </Box>
 
-      <Stack spacing={1}>
-        {navigation.map((item) => {
-          const selected = activePage === item.label;
+        <Divider sx={{ borderColor: "#29446C", mb: 2, width: "100%" }} />
 
-          return (
-            <Button
-              key={item.label}
-              fullWidth
-              onClick={() => {
-                setActivePage(item.label);
-                setMobileOpen(false);
-              }}
-              startIcon={item.icon}
+        {/* Navigation groups */}
+        <Stack spacing={2.2} sx={{ width: "100%" }}>
+          {navigationGroups.map((group) => (
+            <Box key={group.title} sx={{ width: "100%" }}>
+              {!collapsed && (
+                <Typography
+                  variant="caption"
+                  sx={{
+                    display: "block",
+                    px: 1.5,
+                    mb: 1,
+                    color: "#8FAED8",
+                    fontWeight: 800,
+                    fontSize: 10,
+                    letterSpacing: 1.2,
+                  }}
+                >
+                  {group.title}
+                </Typography>
+              )}
+
+              <Stack spacing={0.6}>
+                {group.items.map((item) => {
+                  const selected = activePage === item.label;
+
+                  return (
+                    <Tooltip
+                      key={item.label}
+                      title={collapsed ? item.label : ""}
+                      placement="right"
+                      arrow
+                    >
+                      <Button
+                        fullWidth
+                        onClick={() => {
+                          setActivePage(item.label);
+                          setMobileOpen(false);
+                        }}
+                        startIcon={item.icon}
+                        aria-label={item.label}
+                        sx={{
+                          minWidth: 0,
+                          minHeight: 44,
+                          justifyContent: collapsed
+                            ? "center"
+                            : "flex-start",
+                          px: collapsed ? 1 : 2,
+                          py: 1.2,
+                          borderRadius: 2,
+                          color: selected ? "#FFFFFF" : "#D5E2F6",
+                          bgcolor: selected ? "#2563EB" : "transparent",
+                          fontSize: 13,
+                          fontWeight: selected ? 800 : 600,
+                          transition: "all 200ms ease",
+
+                          "& .MuiButton-startIcon": {
+                            margin: collapsed ? 0 : "0 12px 0 0",
+                            "& svg": {
+                              fontSize: 21,
+                            },
+                          },
+
+                          "&:hover": {
+                            bgcolor: selected ? "#1D4ED8" : "#17365F",
+                          },
+                        }}
+                      >
+                        {!collapsed && item.label}
+                      </Button>
+                    </Tooltip>
+                  );
+                })}
+              </Stack>
+            </Box>
+          ))}
+        </Stack>
+
+        <Box sx={{ flexGrow: 1, minHeight: 24 }} />
+
+        {/* Sidebar promotional card */}
+        {!collapsed && (
+          <>
+            <Card
               sx={{
-                justifyContent: "flex-start",
-                px: 2,
-                py: 1.4,
-                color: selected ? "#FFFFFF" : "#D5E2F6",
-                bgcolor: selected ? "#2563EB" : "transparent",
-                "&:hover": {
-                  bgcolor: selected ? "#1D4ED8" : "#17365F",
-                },
+                bgcolor: "#102F60",
+                color: "#FFFFFF",
+                border: "1px solid #24549A",
+                backgroundImage:
+                  "linear-gradient(145deg, #123A77, #0B1F46)",
               }}
             >
-              {item.label}
-            </Button>
-          );
-        })}
-      </Stack>
+              <CardContent sx={{ textAlign: "center", p: 2 }}>
+                <RocketLaunch sx={{ fontSize: 34, color: "#60A5FA" }} />
 
-      <Box sx={{ flexGrow: 1 }} />
+                <Typography fontWeight={800} sx={{ mt: 1 }}>
+                  Create Smarter.
+                  <br />
+                  Write Better.
+                </Typography>
 
-      <Card
-        sx={{
-          bgcolor: "#102F60",
-          color: "#FFFFFF",
-          border: "1px solid #24549A",
-          backgroundImage:
-            "linear-gradient(145deg, #123A77, #0B1F46)",
-        }}
-      >
-        <CardContent sx={{ textAlign: "center", p: 2 }}>
-          <RocketLaunch sx={{ fontSize: 34, color: "#60A5FA" }} />
+                <Typography variant="caption" sx={{ color: "#C4D7F5" }}>
+                  Powered by NEX ORA
+                </Typography>
+              </CardContent>
+            </Card>
 
-          <Typography fontWeight={800} sx={{ mt: 1 }}>
-            Create Smarter.
-            <br />
-            Write Better.
-          </Typography>
+            <Typography
+              variant="caption"
+              textAlign="center"
+              sx={{ color: "#AFC5E8", mt: 2 }}
+            >
+              © 2026 NEX ORA
+            </Typography>
+          </>
+        )}
+      </Box>
+    );
+  };
 
-          <Typography variant="caption" sx={{ color: "#C4D7F5" }}>
-            Powered by NEX ORA
-          </Typography>
-        </CardContent>
-      </Card>
+  const recentItems = history.slice(0, 5);
 
-      <Typography
-        variant="caption"
-        textAlign="center"
-        sx={{ color: "#AFC5E8", mt: 2 }}
-      >
-        © 2026 NEX ORA
-      </Typography>
-    </Box>
-  );
+  const lastSevenDays = history.filter((item) => {
+    const created = new Date(item.createdAt).getTime();
+    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+
+    return Number.isFinite(created) && created >= sevenDaysAgo;
+  }).length;
 
   const renderHome = () => (
+    <Stack spacing={3}>
+      <Box
+        sx={{
+          borderRadius: 4,
+          p: { xs: 3, md: 4 },
+          color: "#FFFFFF",
+          background:
+            "linear-gradient(115deg, #0B1F46 0%, #123D83 55%, #2563EB 100%)",
+          position: "relative",
+          overflow: "hidden",
+        }}
+      >
+        <Box sx={{ position: "relative", zIndex: 1, maxWidth: 720 }}>
+          <Chip
+            label="YOUR CONTENT WORKSPACE"
+            size="small"
+            sx={{
+              mb: 2,
+              bgcolor: "rgba(255,255,255,0.14)",
+              color: "#FFFFFF",
+              fontWeight: 700,
+            }}
+          />
+
+          <Typography
+            variant="h4"
+            sx={{ fontSize: { xs: 26, md: 34 }, mb: 1 }}
+          >
+            Welcome to ContentCraft AI
+          </Typography>
+
+          <Typography sx={{ color: "#D9E8FF", fontSize: 16, maxWidth: 620 }}>
+            Turn your ideas into clear, engaging content. Create, organize, and
+            manage your AI-powered writing from one workspace.
+          </Typography>
+
+          <Button
+            variant="contained"
+            onClick={() => setActivePage("AI Writer")}
+            endIcon={<ArrowForward />}
+            sx={{
+              mt: 3,
+              bgcolor: "#FFFFFF",
+              color: "#0B1F46",
+              "&:hover": { bgcolor: "#EAF2FF" },
+            }}
+          >
+            Start creating
+          </Button>
+        </Box>
+
+        <AutoAwesome
+          sx={{
+            position: "absolute",
+            right: { xs: -20, md: 45 },
+            bottom: -38,
+            fontSize: { xs: 130, md: 190 },
+            color: "rgba(255,255,255,0.10)",
+          }}
+        />
+      </Box>
+
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: {
+            xs: "repeat(2, minmax(0, 1fr))",
+            md: "repeat(4, minmax(0, 1fr))",
+          },
+          gap: 2,
+        }}
+      >
+        {[
+          {
+            label: "Total content",
+            value: history.length,
+            icon: <Article />,
+            color: "#2563EB",
+            note: "All generated items",
+          },
+          {
+            label: "Favorites",
+            value: favoriteItems.length,
+            icon: <Favorite />,
+            color: "#DB2777",
+            note: "Saved for later",
+          },
+          {
+            label: "Last 7 days",
+            value: lastSevenDays,
+            icon: <TrendingUp />,
+            color: "#059669",
+            note: "Recently generated",
+          },
+          {
+            label: "Templates",
+            value: templates.length,
+            icon: <CalendarToday />,
+            color: "#7C3AED",
+            note: "Ready-to-use ideas",
+          },
+        ].map((stat) => (
+          <Card key={stat.label}>
+            <CardContent sx={{ p: { xs: 2, md: 2.5 } }}>
+              <Stack
+                direction="row"
+                alignItems="center"
+                justifyContent="space-between"
+                spacing={1}
+              >
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" color="text.secondary">
+                    {stat.label}
+                  </Typography>
+
+                  <Typography variant="h4" sx={{ mt: 0.5, fontWeight: 800 }}>
+                    {stat.value}
+                  </Typography>
+                </Box>
+
+                <Avatar
+                  sx={{
+                    bgcolor: `${stat.color}18`,
+                    color: stat.color,
+                    width: 46,
+                    height: 46,
+                  }}
+                >
+                  {stat.icon}
+                </Avatar>
+              </Stack>
+
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{ display: "block", mt: 1.5 }}
+              >
+                {stat.note}
+              </Typography>
+            </CardContent>
+          </Card>
+        ))}
+      </Box>
+
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: {
+            xs: "1fr",
+            lg: "minmax(0, 1.15fr) minmax(280px, 0.85fr)",
+          },
+          gap: 2.5,
+          alignItems: "start",
+        }}
+      >
+        <Card>
+          <CardContent sx={{ p: { xs: 2, md: 3 } }}>
+            <Stack
+              direction="row"
+              alignItems="center"
+              justifyContent="space-between"
+              spacing={2}
+              mb={2}
+            >
+              <Box>
+                <Typography variant="h6">Recent content</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Pick up where you left off.
+                </Typography>
+              </Box>
+
+              <Button
+                size="small"
+                endIcon={<ArrowForward />}
+                onClick={() => setActivePage("History")}
+              >
+                View all
+              </Button>
+            </Stack>
+
+            {recentItems.length === 0 ? (
+              <Box
+                sx={{
+                  py: 5,
+                  px: 2,
+                  textAlign: "center",
+                  bgcolor: "background.default",
+                  borderRadius: 3,
+                }}
+              >
+                <ArticleOutlined
+                  sx={{ fontSize: 42, color: "text.secondary", mb: 1 }}
+                />
+
+                <Typography fontWeight={700}>No content yet</Typography>
+
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  sx={{ mt: 0.5 }}
+                >
+                  Your generated content will appear here.
+                </Typography>
+
+                <Button
+                  sx={{ mt: 2 }}
+                  variant="outlined"
+                  onClick={() => setActivePage("AI Writer")}
+                >
+                  Create your first item
+                </Button>
+              </Box>
+            ) : (
+              <Stack divider={<Divider flexItem />} spacing={0}>
+                {recentItems.map((item) => (
+                  <Stack
+                    key={item.id}
+                    direction="row"
+                    alignItems="center"
+                    spacing={1.5}
+                    sx={{ py: 1.7 }}
+                  >
+                    <Avatar
+                      variant="rounded"
+                      sx={{
+                        bgcolor: "action.hover",
+                        color: "primary.main",
+                        width: 42,
+                        height: 42,
+                      }}
+                    >
+                      <ArticleOutlined />
+                    </Avatar>
+
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Typography fontWeight={700} noWrap>
+                        {item.topic}
+                      </Typography>
+
+                      <Typography variant="caption" color="text.secondary">
+                        {item.content_type} ·{" "}
+                        {new Date(item.createdAt).toLocaleDateString()}
+                      </Typography>
+                    </Box>
+
+                    <Tooltip title="Open in AI Writer">
+                      <IconButton
+                        color="primary"
+                        onClick={() => openHistoryItem(item)}
+                        aria-label="Open content"
+                      >
+                        <ArrowForward />
+                      </IconButton>
+                    </Tooltip>
+                  </Stack>
+                ))}
+              </Stack>
+            )}
+          </CardContent>
+        </Card>
+
+        <Stack spacing={2.5}>
+          <Card>
+            <CardContent sx={{ p: { xs: 2, md: 3 } }}>
+              <Typography variant="h6" mb={0.5}>
+                Quick actions
+              </Typography>
+
+              <Typography variant="body2" color="text.secondary" mb={2}>
+                Jump straight into your next task.
+              </Typography>
+
+              <Stack spacing={1.2}>
+                <Button
+                  fullWidth
+                  variant="contained"
+                  startIcon={<Create />}
+                  onClick={() => setActivePage("AI Writer")}
+                >
+                  Create new content
+                </Button>
+
+                <Button
+                  fullWidth
+                  variant="outlined"
+                  startIcon={<MenuBook />}
+                  onClick={() => setActivePage("Templates")}
+                >
+                  Explore templates
+                </Button>
+
+                <Button
+                  fullWidth
+                  variant="outlined"
+                  startIcon={<History />}
+                  onClick={() => setActivePage("History")}
+                >
+                  Browse history
+                </Button>
+              </Stack>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent sx={{ p: { xs: 2, md: 3 } }}>
+              <Stack
+                direction="row"
+                alignItems="center"
+                spacing={1.5}
+                mb={1.5}
+              >
+                <Avatar sx={{ bgcolor: "primary.main" }}>
+                  <RocketLaunch />
+                </Avatar>
+
+                <Box>
+                  <Typography fontWeight={800}>
+                    Your creative workspace
+                  </Typography>
+
+                  <Typography variant="caption" color="text.secondary">
+                    Powered by NEX ORA
+                  </Typography>
+                </Box>
+              </Stack>
+
+              <Typography variant="body2" color="text.secondary">
+                Use the AI Writer to generate content, save useful results to
+                Favorites, and return to previous work from History.
+              </Typography>
+
+              <Button
+                sx={{ mt: 2 }}
+                size="small"
+                endIcon={<ArrowForward />}
+                onClick={() => setActivePage("Favorites")}
+              >
+                Open favorites
+              </Button>
+            </CardContent>
+          </Card>
+        </Stack>
+      </Box>
+    </Stack>
+  );
+
+  const renderAIWriter = () => (
     <Stack spacing={3}>
       <Box
         sx={{
@@ -753,19 +1209,13 @@ function App() {
               {generatedContent && (
                 <Stack direction="row" spacing={1}>
                   <Tooltip title="Copy content">
-                    <IconButton
-                      color="primary"
-                      onClick={handleCopy}
-                    >
+                    <IconButton color="primary" onClick={handleCopy}>
                       <ContentCopy />
                     </IconButton>
                   </Tooltip>
 
                   <Tooltip title="Download content">
-                    <IconButton
-                      color="primary"
-                      onClick={handleDownload}
-                    >
+                    <IconButton color="primary" onClick={handleDownload}>
                       <Download />
                     </IconButton>
                   </Tooltip>
@@ -786,9 +1236,11 @@ function App() {
                 }}
               >
                 <CircularProgress size={45} />
+
                 <Typography fontWeight={700}>
                   Creating your content...
                 </Typography>
+
                 <Typography color="text.secondary" variant="body2">
                   Please wait while AI works on your request.
                 </Typography>
@@ -859,6 +1311,7 @@ function App() {
               <Typography fontWeight={800}>
                 Your content, powered by AI
               </Typography>
+
               <Typography variant="body2" color="text.secondary">
                 Create, customize and save your writing in one place.
               </Typography>
@@ -910,12 +1363,7 @@ function App() {
                 {template.description}
               </Typography>
 
-              <Stack
-                direction="row"
-                flexWrap="wrap"
-                gap={1}
-                mb={2}
-              >
+              <Stack direction="row" flexWrap="wrap" gap={1} mb={2}>
                 <Chip size="small" label={template.contentType} />
                 <Chip size="small" label={template.tone} />
               </Stack>
@@ -942,7 +1390,9 @@ function App() {
             <History
               sx={{ fontSize: 55, color: "text.secondary", mb: 1 }}
             />
+
             <Typography variant="h6">No content found</Typography>
+
             <Typography color="text.secondary">
               Your generated content will appear here.
             </Typography>
@@ -963,19 +1413,11 @@ function App() {
                     {item.topic}
                   </Typography>
 
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                  >
+                  <Typography variant="caption" color="text.secondary">
                     {new Date(item.createdAt).toLocaleString()}
                   </Typography>
 
-                  <Stack
-                    direction="row"
-                    flexWrap="wrap"
-                    gap={1}
-                    mt={1}
-                  >
+                  <Stack direction="row" flexWrap="wrap" gap={1} mt={1}>
                     <Chip size="small" label={item.content_type} />
                     <Chip size="small" label={item.tone} />
                     <Chip size="small" label={item.length} />
@@ -1038,6 +1480,7 @@ function App() {
         >
           <Box>
             <Typography fontWeight={700}>Dark Mode</Typography>
+
             <Typography variant="body2" color="text.secondary">
               Switch between light and dark appearance.
             </Typography>
@@ -1085,20 +1528,25 @@ function App() {
     </Card>
   );
 
-  const pageTitle = activePage;
-
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
 
       <Box sx={{ display: "flex", minHeight: "100vh" }}>
+        {/* Sidebar */}
         <Box
           component="nav"
           sx={{
-            width: { md: DRAWER_WIDTH },
+            width: {
+              md: sidebarCollapsed
+                ? COLLAPSED_DRAWER_WIDTH
+                : DRAWER_WIDTH,
+            },
             flexShrink: { md: 0 },
+            transition: "width 220ms ease",
           }}
         >
+          {/* Mobile drawer */}
           <Drawer
             variant="temporary"
             open={mobileOpen}
@@ -1112,25 +1560,31 @@ function App() {
               },
             }}
           >
-            {drawerContent}
+            {drawerContent(true)}
           </Drawer>
 
+          {/* Desktop sidebar */}
           <Drawer
             variant="permanent"
             open
             sx={{
               display: { xs: "none", md: "block" },
               "& .MuiDrawer-paper": {
-                width: DRAWER_WIDTH,
+                width: sidebarCollapsed
+                  ? COLLAPSED_DRAWER_WIDTH
+                  : DRAWER_WIDTH,
                 boxSizing: "border-box",
                 border: 0,
+                overflowX: "hidden",
+                transition: "width 220ms ease",
               },
             }}
           >
-            {drawerContent}
+            {drawerContent(false)}
           </Drawer>
         </Box>
 
+        {/* Main content */}
         <Box
           component="main"
           sx={{
@@ -1151,17 +1605,37 @@ function App() {
             }}
           >
             <Toolbar sx={{ gap: 2 }}>
+              {/* Desktop collapse button */}
+              <Tooltip
+                title={
+                  sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
+                }
+              >
+                <IconButton
+                  onClick={() =>
+                    setSidebarCollapsed((value) => !value)
+                  }
+                  color="primary"
+                  sx={{ display: { xs: "none", md: "inline-flex" } }}
+                  aria-label={
+                    sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
+                  }
+                >
+                  {sidebarCollapsed ? <ChevronRight /> : <ChevronLeft />}
+                </IconButton>
+              </Tooltip>
+
+              {/* Mobile menu button */}
               <IconButton
                 onClick={() => setMobileOpen(true)}
-                sx={{ display: { md: "none" } }}
+                sx={{ display: { xs: "inline-flex", md: "none" } }}
+                aria-label="Open navigation menu"
               >
-                <Home />
+                <Menu />
               </IconButton>
 
               <Box sx={{ flexGrow: 1 }}>
-                <Typography variant="h6">
-                  {pageTitle}
-                </Typography>
+                <Typography variant="h6">{activePage}</Typography>
 
                 <Typography
                   variant="caption"
@@ -1176,6 +1650,7 @@ function App() {
                 <IconButton
                   color="primary"
                   onClick={() => setDarkMode((value) => !value)}
+                  aria-label="Toggle dark mode"
                 >
                   {darkMode ? <LightMode /> : <DarkMode />}
                 </IconButton>
@@ -1202,6 +1677,7 @@ function App() {
             </Toolbar>
           </AppBar>
 
+          {/* Page content */}
           <Box
             sx={{
               p: { xs: 2, md: 3 },
@@ -1213,19 +1689,20 @@ function App() {
           >
             {activePage === "Home" && renderHome()}
 
+            {activePage === "AI Writer" && renderAIWriter()}
+
             {activePage === "Templates" && renderTemplates()}
 
-            {activePage === "History" &&
-              renderContentList(history)}
+            {activePage === "History" && renderContentList(history)}
 
-            {activePage === "Favorites" &&
-              renderContentList(favoriteItems)}
+            {activePage === "Favorites" && renderContentList(favoriteItems)}
 
             {activePage === "Settings" && renderSettings()}
 
             {activePage === "About" && renderAbout()}
           </Box>
 
+          {/* Footer */}
           <Box
             component="footer"
             sx={{
@@ -1242,8 +1719,14 @@ function App() {
             }}
           >
             <Typography variant="body2" color="text.secondary">
-              © 2026 <Box component="span" sx={{ color: "primary.main", fontWeight: 800 }}>NEX ORA</Box>.
-              All rights reserved.
+              © 2026{" "}
+              <Box
+                component="span"
+                sx={{ color: "primary.main", fontWeight: 800 }}
+              >
+                NEX ORA
+              </Box>
+              . All rights reserved.
             </Typography>
 
             <Typography variant="caption" color="text.secondary">
