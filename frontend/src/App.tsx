@@ -2116,7 +2116,6 @@ function App() {
             </Typography>
 
             <Typography variant="caption" color="text.secondary">
-              Built with React + Python · Powered by AI
             </Typography>
           </Box>
         </Box>
