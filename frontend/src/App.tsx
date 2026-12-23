@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -92,6 +91,7 @@ type Audience =
 type Page =
   | "Home"
   | "AI Writer"
+  | "SEO Studio"
   | "Templates"
   | "History"
   | "Favorites"
@@ -99,6 +99,7 @@ type Page =
   | "About";
 
 type DashboardRange = "7days" | "30days" | "all";
+type EditAction = "rewrite" | "expand" | "shorten" | "grammar";
 
 interface ContentItem {
   id: string;
@@ -173,6 +174,7 @@ const navigationGroups: {
     items: [
       { label: "Home", icon: <Dashboard /> },
       { label: "AI Writer", icon: <Create /> },
+      { label: "SEO Studio", icon: <AutoAwesome /> },
     ],
   },
   {
@@ -219,6 +221,21 @@ function App() {
 
   const [generatedContent, setGeneratedContent] = useState("");
   const [loading, setLoading] = useState(false);
+  const [editLoading, setEditLoading] = useState(false);
+  const [currentContentId, setCurrentContentId] = useState<string | null>(null);
+
+  // SEO Studio state
+  const [seoContent, setSeoContent] = useState("");
+  const [seoKeyword, setSeoKeyword] = useState("");
+  const [seoLoading, setSeoLoading] = useState(false);
+  const [seoResult, setSeoResult] = useState<{
+    primary_keyword: string;
+    secondary_keywords: string[];
+    meta_description: string;
+    seo_score: number;
+    suggestions: string[];
+    optimized_content: string;
+  } | null>(null);
   const [error, setError] = useState("");
   const [notification, setNotification] = useState("");
 
@@ -308,6 +325,7 @@ function App() {
     setLoading(true);
     setError("");
     setGeneratedContent("");
+    setCurrentContentId(null);
 
     try {
       const response = await fetch(`${API_URL}/api/generate`, {
@@ -351,6 +369,7 @@ function App() {
       };
 
       setHistory((previous) => [newItem, ...previous]);
+      setCurrentContentId(newItem.id);
       setNotification("Your content has been generated successfully!");
     } catch (err) {
       setError(
@@ -360,6 +379,128 @@ function App() {
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleEditContent = async (action: EditAction) => {
+    if (!generatedContent.trim()) return;
+
+    setEditLoading(true);
+    setError("");
+
+    try {
+      const response = await fetch(`${API_URL}/api/edit-content`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: generatedContent, action }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Unable to edit content. Please try again.");
+      }
+
+      if (typeof data.content !== "string" || !data.content.trim()) {
+        throw new Error("The AI service returned empty edited content.");
+      }
+
+      setGeneratedContent(data.content);
+
+      if (currentContentId) {
+        setHistory((previous) =>
+          previous.map((item) =>
+            item.id === currentContentId ? { ...item, content: data.content } : item
+          )
+        );
+      }
+
+      const messages: Record<EditAction, string> = {
+        rewrite: "Content rewritten successfully!",
+        expand: "Content expanded successfully!",
+        shorten: "Content shortened successfully!",
+        grammar: "Grammar improved successfully!",
+      };
+      setNotification(messages[action]);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "AI editing service is currently unavailable. Please try again."
+      );
+    } finally {
+      setEditLoading(false);
+    }
+  };
+
+  const handleSeoAnalyze = async () => {
+    if (!seoContent.trim()) {
+      setError("Please enter your article or content before running SEO analysis.");
+      return;
+    }
+
+    setSeoLoading(true);
+    setError("");
+    setSeoResult(null);
+
+    try {
+      const response = await fetch(`${API_URL}/api/seo-analyze`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          content: seoContent.trim(),
+          target_keyword: seoKeyword.trim(),
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Unable to analyze SEO. Please try again.");
+      }
+
+      const score = Number(data.seo_score);
+      if (
+        typeof data.primary_keyword !== "string" ||
+        !Array.isArray(data.secondary_keywords) ||
+        typeof data.meta_description !== "string" ||
+        !Number.isFinite(score) ||
+        !Array.isArray(data.suggestions) ||
+        typeof data.optimized_content !== "string"
+      ) {
+        throw new Error("The SEO service returned an unexpected response.");
+      }
+
+      setSeoResult({
+        primary_keyword: data.primary_keyword,
+        secondary_keywords: data.secondary_keywords.filter(
+          (item: unknown): item is string => typeof item === "string"
+        ),
+        meta_description: data.meta_description,
+        seo_score: Math.max(0, Math.min(100, Math.round(score))),
+        suggestions: data.suggestions.filter(
+          (item: unknown): item is string => typeof item === "string"
+        ),
+        optimized_content: data.optimized_content,
+      });
+      setNotification("SEO analysis completed successfully!");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "SEO service is currently unavailable. Please try again."
+      );
+    } finally {
+      setSeoLoading(false);
+    }
+  };
+
+  const handleCopySeoText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotification(`${label} copied to clipboard!`);
+    } catch {
+      setError(`Unable to copy ${label.toLowerCase()}. Please copy it manually.`);
     }
   };
 
@@ -395,6 +536,7 @@ function App() {
   const handleReset = () => {
     setTopic("");
     setGeneratedContent("");
+    setCurrentContentId(null);
     setError("");
   };
 
@@ -405,6 +547,7 @@ function App() {
     setLength(item.length);
     setAudience(item.audience);
     setGeneratedContent(item.content);
+    setCurrentContentId(item.id);
     setActivePage("AI Writer");
   };
 
@@ -418,6 +561,7 @@ function App() {
 
   const deleteHistoryItem = (id: string) => {
     setHistory((previous) => previous.filter((item) => item.id !== id));
+    if (currentContentId === id) setCurrentContentId(null);
     setNotification("Content removed from history.");
   };
 
@@ -428,6 +572,7 @@ function App() {
     setLength(template.length);
     setAudience(template.audience);
     setGeneratedContent("");
+    setCurrentContentId(null);
     setActivePage("AI Writer");
     setNotification(`${template.title} template selected.`);
   };
@@ -1605,6 +1750,36 @@ function App() {
               )}
             </Stack>
 
+            {generatedContent && (
+              <Box sx={{ mb: 2.5 }}>
+                <Typography fontWeight={700} variant="subtitle2" mb={1.5}>
+                  AI Writing Assistant
+                </Typography>
+                <Stack direction="row" flexWrap="wrap" gap={1}>
+                  <Button size="small" variant="outlined" startIcon={<EditOutlined />} disabled={editLoading || loading} onClick={() => handleEditContent("rewrite")}>
+                    Rewrite
+                  </Button>
+                  <Button size="small" variant="outlined" startIcon={<ArticleOutlined />} disabled={editLoading || loading} onClick={() => handleEditContent("expand")}>
+                    Expand
+                  </Button>
+                  <Button size="small" variant="outlined" startIcon={<DescriptionOutlined />} disabled={editLoading || loading} onClick={() => handleEditContent("shorten")}>
+                    Shorten
+                  </Button>
+                  <Button size="small" variant="outlined" startIcon={<CheckCircleOutline />} disabled={editLoading || loading} onClick={() => handleEditContent("grammar")}>
+                    Improve Grammar
+                  </Button>
+                </Stack>
+                {editLoading && (
+                  <Stack direction="row" alignItems="center" spacing={1} mt={2}>
+                    <CircularProgress size={18} />
+                    <Typography variant="body2" color="text.secondary">
+                      AI is editing your content...
+                    </Typography>
+                  </Stack>
+                )}
+              </Box>
+            )}
+
             {loading ? (
               <Box
                 sx={{
@@ -1708,6 +1883,310 @@ function App() {
           </Stack>
         </CardContent>
       </Card>
+    </Stack>
+  );
+
+  // SEO Studio
+  const renderSeoStudio = () => (
+    <Stack spacing={3}>
+      <Box
+        sx={{
+          borderRadius: 4,
+          p: { xs: 3, md: 4 },
+          color: "#FFFFFF",
+          background:
+            "linear-gradient(115deg, #0B1F46 0%, #123D83 55%, #2563EB 100%)",
+          position: "relative",
+          overflow: "hidden",
+        }}
+      >
+        <Box sx={{ position: "relative", zIndex: 1, maxWidth: 720 }}>
+          <Chip
+            label="SEO CONTENT OPTIMIZATION"
+            size="small"
+            sx={{
+              mb: 2,
+              bgcolor: "rgba(255,255,255,0.14)",
+              color: "#FFFFFF",
+              fontWeight: 700,
+            }}
+          />
+          <Typography
+            variant="h4"
+            sx={{ fontSize: { xs: 26, md: 34 }, mb: 1 }}
+          >
+            Make Your Content Search-Ready
+          </Typography>
+          <Typography sx={{ color: "#D9E8FF", fontSize: 16 }}>
+            Analyze your content, discover relevant keywords, and get practical
+            recommendations to improve search visibility.
+          </Typography>
+        </Box>
+        <AutoAwesome
+          sx={{
+            position: "absolute",
+            right: { xs: -15, md: 50 },
+            bottom: -35,
+            fontSize: { xs: 130, md: 190 },
+            color: "rgba(255,255,255,0.10)",
+          }}
+        />
+      </Box>
+
+      <Card>
+        <CardContent sx={{ p: { xs: 2, md: 3 } }}>
+          <Stack direction="row" alignItems="center" spacing={1.5} mb={2.5}>
+            <Avatar sx={{ bgcolor: "primary.main" }}>
+              <ArticleOutlined />
+            </Avatar>
+            <Box>
+              <Typography variant="h6">Content SEO Analysis</Typography>
+              <Typography variant="body2" color="text.secondary">
+                Paste an article or enter content to analyze.
+              </Typography>
+            </Box>
+          </Stack>
+
+          <Stack spacing={2}>
+            <TextField
+              label="Target Keyword (Optional)"
+              value={seoKeyword}
+              onChange={(e) => setSeoKeyword(e.target.value)}
+              placeholder="e.g. artificial intelligence tools"
+              fullWidth
+              inputProps={{ maxLength: 200 }}
+              helperText="Add a keyword you want this content to target."
+            />
+            <TextField
+              label="Your Content"
+              value={seoContent}
+              onChange={(e) => setSeoContent(e.target.value)}
+              placeholder="Paste your blog post or article here..."
+              multiline
+              minRows={8}
+              fullWidth
+              inputProps={{ maxLength: 30000 }}
+              helperText={`${seoContent.length.toLocaleString()}/30,000 characters`}
+            />
+            {error && (
+              <Alert severity="error" onClose={() => setError("")}>
+                {error}
+              </Alert>
+            )}
+            <Button
+              variant="contained"
+              onClick={handleSeoAnalyze}
+              disabled={seoLoading || !seoContent.trim()}
+              startIcon={
+                seoLoading ? (
+                  <CircularProgress size={18} color="inherit" />
+                ) : (
+                  <AutoAwesome />
+                )
+              }
+            >
+              {seoLoading ? "Analyzing..." : "Analyze SEO"}
+            </Button>
+          </Stack>
+        </CardContent>
+      </Card>
+
+      {seoLoading && (
+        <Card>
+          <CardContent>
+            <Stack direction="row" alignItems="center" spacing={2}>
+              <CircularProgress size={24} />
+              <Box>
+                <Typography fontWeight={700}>Analyzing your content...</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Finding keywords and preparing SEO recommendations.
+                </Typography>
+              </Box>
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
+
+      {seoResult && (
+        <Stack spacing={2.5}>
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: { xs: "1fr", md: "minmax(180px, 0.7fr) 1.3fr" },
+              gap: 2.5,
+            }}
+          >
+            <Card>
+              <CardContent sx={{ textAlign: "center", py: 3 }}>
+                <Typography variant="subtitle2" color="text.secondary">
+                  SEO CONTENT SCORE
+                </Typography>
+                <Typography
+                  variant="h2"
+                  fontWeight={900}
+                  color={
+                    seoResult.seo_score >= 80
+                      ? "success.main"
+                      : seoResult.seo_score >= 60
+                        ? "warning.main"
+                        : "error.main"
+                  }
+                  sx={{ my: 1 }}
+                >
+                  {seoResult.seo_score}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Out of 100
+                </Typography>
+                <Box
+                  sx={{
+                    height: 9,
+                    bgcolor: "action.hover",
+                    borderRadius: 10,
+                    mt: 2,
+                    overflow: "hidden",
+                  }}
+                >
+                  <Box
+                    sx={{
+                      height: "100%",
+                      width: `${seoResult.seo_score}%`,
+                      bgcolor:
+                        seoResult.seo_score >= 80
+                          ? "success.main"
+                          : seoResult.seo_score >= 60
+                            ? "warning.main"
+                            : "error.main",
+                      borderRadius: 10,
+                    }}
+                  />
+                </Box>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent>
+                <Typography variant="h6" mb={1}>
+                  Keyword Research
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  PRIMARY KEYWORD
+                </Typography>
+                <Box sx={{ mt: 0.8, mb: 2 }}>
+                  <Chip color="primary" label={seoResult.primary_keyword || "Not available"} />
+                </Box>
+                <Typography variant="caption" color="text.secondary">
+                  SECONDARY KEYWORDS
+                </Typography>
+                <Stack direction="row" flexWrap="wrap" gap={1} mt={1}>
+                  {seoResult.secondary_keywords.map((keyword, index) => (
+                    <Chip key={`${keyword}-${index}`} variant="outlined" label={keyword} />
+                  ))}
+                  {seoResult.secondary_keywords.length === 0 && (
+                    <Typography variant="body2" color="text.secondary">
+                      No secondary keywords were returned.
+                    </Typography>
+                  )}
+                </Stack>
+              </CardContent>
+            </Card>
+          </Box>
+
+          <Card>
+            <CardContent>
+              <Stack
+                direction="row"
+                justifyContent="space-between"
+                alignItems="center"
+                gap={1}
+                mb={1}
+              >
+                <Typography variant="h6">Meta Description</Typography>
+                <Button
+                  size="small"
+                  startIcon={<ContentCopy />}
+                  onClick={() =>
+                    handleCopySeoText(seoResult.meta_description, "Meta description")
+                  }
+                >
+                  Copy
+                </Button>
+              </Stack>
+              <Typography sx={{ lineHeight: 1.8 }}>
+                {seoResult.meta_description}
+              </Typography>
+              <Typography variant="caption" color="text.secondary" display="block" mt={1}>
+                {seoResult.meta_description.length} characters
+              </Typography>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent>
+              <Typography variant="h6" mb={2}>
+                Optimization Suggestions
+              </Typography>
+              {seoResult.suggestions.length > 0 ? (
+                <Stack spacing={1.5}>
+                  {seoResult.suggestions.map((suggestion, index) => (
+                    <Stack key={index} direction="row" spacing={1.2} alignItems="flex-start">
+                      <CheckCircleOutline color="primary" sx={{ mt: 0.2 }} />
+                      <Typography variant="body2" sx={{ lineHeight: 1.7 }}>
+                        {suggestion}
+                      </Typography>
+                    </Stack>
+                  ))}
+                </Stack>
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  No additional suggestions were returned.
+                </Typography>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent>
+              <Stack
+                direction={{ xs: "column", sm: "row" }}
+                alignItems={{ xs: "flex-start", sm: "center" }}
+                justifyContent="space-between"
+                gap={1}
+                mb={2}
+              >
+                <Box>
+                  <Typography variant="h6">SEO-Optimized Content</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    AI-assisted version using the analysis recommendations.
+                  </Typography>
+                </Box>
+                <Button
+                  variant="outlined"
+                  startIcon={<ContentCopy />}
+                  onClick={() =>
+                    handleCopySeoText(seoResult.optimized_content, "Optimized content")
+                  }
+                >
+                  Copy Content
+                </Button>
+              </Stack>
+              <Box
+                sx={{
+                  bgcolor: "background.default",
+                  borderRadius: 3,
+                  p: { xs: 2, md: 3 },
+                  border: "1px solid",
+                  borderColor: "divider",
+                }}
+              >
+                <Typography sx={{ whiteSpace: "pre-wrap", lineHeight: 1.85, overflowWrap: "anywhere" }}>
+                  {seoResult.optimized_content}
+                </Typography>
+              </Box>
+            </CardContent>
+          </Card>
+        </Stack>
+      )}
     </Stack>
   );
 
@@ -2077,6 +2556,8 @@ function App() {
 
             {activePage === "AI Writer" && renderAIWriter()}
 
+            {activePage === "SEO Studio" && renderSeoStudio()}
+
             {activePage === "Templates" && renderTemplates()}
 
             {activePage === "History" && renderContentList(history)}
@@ -2132,3 +2613,5 @@ function App() {
 }
 
 export default App;
+
+
