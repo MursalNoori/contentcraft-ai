@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import TemplateLibrary from "./features/templates/components/TemplateLibrary";
+import type { Template } from "./features/templates/types";
 
 import {
   Alert,
@@ -112,55 +114,6 @@ interface ContentItem {
   createdAt: string;
   favorite: boolean;
 }
-
-interface Template {
-  title: string;
-  description: string;
-  topic: string;
-  contentType: ContentType;
-  tone: Tone;
-  length: Length;
-  audience: Audience;
-}
-
-const templates: Template[] = [
-  {
-    title: "Technology Blog",
-    description: "Create an informative technology blog article.",
-    topic: "The latest trends in artificial intelligence",
-    contentType: "Blog Post",
-    tone: "Professional",
-    length: "Long",
-    audience: "General Readers",
-  },
-  {
-    title: "Educational Essay",
-    description: "Write a structured educational essay.",
-    topic: "The importance of education in modern society",
-    contentType: "Essay",
-    tone: "Academic",
-    length: "Medium",
-    audience: "Students",
-  },
-  {
-    title: "Social Media Campaign",
-    description: "Create engaging social media content.",
-    topic: "Why businesses should embrace digital transformation",
-    contentType: "Social Media Post",
-    tone: "Friendly",
-    length: "Short",
-    audience: "Professionals",
-  },
-  {
-    title: "Product Marketing",
-    description: "Write persuasive product descriptions.",
-    topic: "An innovative AI-powered productivity application",
-    contentType: "Product Description",
-    tone: "Persuasive",
-    length: "Medium",
-    audience: "General Readers",
-  },
-];
 
 const navigationGroups: {
   title: string;
@@ -2192,56 +2145,7 @@ function App() {
 
   // Templates
   const renderTemplates = () => (
-    <Stack spacing={3}>
-      <Box>
-        <Typography variant="h5">Writing Templates</Typography>
-        <Typography color="text.secondary">
-          Start faster with a ready-made content template.
-        </Typography>
-      </Box>
-
-      <Box
-        sx={{
-          display: "grid",
-          gridTemplateColumns: {
-            xs: "1fr",
-            sm: "repeat(2, 1fr)",
-          },
-          gap: 2,
-        }}
-      >
-        {templates.map((template) => (
-          <Card key={template.title}>
-            <CardContent>
-              <Avatar sx={{ bgcolor: "primary.main", mb: 2 }}>
-                <MenuBook />
-              </Avatar>
-
-              <Typography variant="h6" mb={1}>
-                {template.title}
-              </Typography>
-
-              <Typography color="text.secondary" mb={2}>
-                {template.description}
-              </Typography>
-
-              <Stack direction="row" flexWrap="wrap" gap={1} mb={2}>
-                <Chip size="small" label={template.contentType} />
-                <Chip size="small" label={template.tone} />
-              </Stack>
-
-              <Button
-                variant="contained"
-                fullWidth
-                onClick={() => applyTemplate(template)}
-              >
-                Use Template
-              </Button>
-            </CardContent>
-          </Card>
-        ))}
-      </Box>
-    </Stack>
+    <TemplateLibrary onUseTemplate={applyTemplate} />
   );
 
   // History and favorites list
