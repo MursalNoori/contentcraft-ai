@@ -30,6 +30,10 @@ import {
   Tooltip,
   Typography,
   createTheme,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
 } from "@mui/material";
 
 import type { SelectChangeEvent } from "@mui/material/Select";
@@ -61,6 +65,9 @@ import {
   RocketLaunch,
   Settings,
   TrendingUp,
+  Search,
+  Visibility,
+  Clear,
 } from "@mui/icons-material";
 
 const DRAWER_WIDTH = 256;
@@ -189,12 +196,22 @@ function App() {
     suggestions: string[];
     optimized_content: string;
   } | null>(null);
+
   const [error, setError] = useState("");
   const [notification, setNotification] = useState("");
 
   const [history, setHistory] = useState<ContentItem[]>(() =>
     readStorage("contentcraft-history", [])
   );
+
+  // Content Library filters
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyTypeFilter, setHistoryTypeFilter] = useState("All");
+  const [historyToneFilter, setHistoryToneFilter] = useState("All");
+  const [historySort, setHistorySort] = useState("newest");
+
+  // Content preview
+  const [previewItem, setPreviewItem] = useState<ContentItem | null>(null);
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -268,6 +285,51 @@ function App() {
   }, [history]);
 
   const favoriteItems = history.filter((item) => item.favorite);
+
+  const filteredLibraryHistory = useMemo(() => {
+    const search = historySearch.trim().toLowerCase();
+
+    const filtered = history.filter((item) => {
+      const matchesSearch =
+        !search ||
+        item.topic.toLowerCase().includes(search) ||
+        item.content.toLowerCase().includes(search);
+
+      const matchesType =
+        historyTypeFilter === "All" ||
+        item.content_type === historyTypeFilter;
+
+      const matchesTone =
+        historyToneFilter === "All" ||
+        item.tone === historyToneFilter;
+
+      return matchesSearch && matchesType && matchesTone;
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (historySort === "oldest") {
+        return (
+          new Date(a.createdAt).getTime() -
+          new Date(b.createdAt).getTime()
+        );
+      }
+
+      if (historySort === "alphabetical") {
+        return a.topic.localeCompare(b.topic);
+      }
+
+      return (
+        new Date(b.createdAt).getTime() -
+        new Date(a.createdAt).getTime()
+      );
+    });
+  }, [
+    history,
+    historySearch,
+    historyTypeFilter,
+    historyToneFilter,
+    historySort,
+  ]);
 
   const handleGenerate = async () => {
     if (!topic.trim()) {
@@ -351,7 +413,9 @@ function App() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || "Unable to edit content. Please try again.");
+        throw new Error(
+          data.detail || "Unable to edit content. Please try again."
+        );
       }
 
       if (typeof data.content !== "string" || !data.content.trim()) {
@@ -363,7 +427,9 @@ function App() {
       if (currentContentId) {
         setHistory((previous) =>
           previous.map((item) =>
-            item.id === currentContentId ? { ...item, content: data.content } : item
+            item.id === currentContentId
+              ? { ...item, content: data.content }
+              : item
           )
         );
       }
@@ -374,6 +440,7 @@ function App() {
         shorten: "Content shortened successfully!",
         grammar: "Grammar improved successfully!",
       };
+
       setNotification(messages[action]);
     } catch (err) {
       setError(
@@ -388,7 +455,9 @@ function App() {
 
   const handleSeoAnalyze = async () => {
     if (!seoContent.trim()) {
-      setError("Please enter your article or content before running SEO analysis.");
+      setError(
+        "Please enter your article or content before running SEO analysis."
+      );
       return;
     }
 
@@ -409,10 +478,13 @@ function App() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || "Unable to analyze SEO. Please try again.");
+        throw new Error(
+          data.detail || "Unable to analyze SEO. Please try again."
+        );
       }
 
       const score = Number(data.seo_score);
+
       if (
         typeof data.primary_keyword !== "string" ||
         !Array.isArray(data.secondary_keywords) ||
@@ -436,6 +508,7 @@ function App() {
         ),
         optimized_content: data.optimized_content,
       });
+
       setNotification("SEO analysis completed successfully!");
     } catch (err) {
       setError(
@@ -453,7 +526,9 @@ function App() {
       await navigator.clipboard.writeText(text);
       setNotification(`${label} copied to clipboard!`);
     } catch {
-      setError(`Unable to copy ${label.toLowerCase()}. Please copy it manually.`);
+      setError(
+        `Unable to copy ${label.toLowerCase()}. Please copy it manually.`
+      );
     }
   };
 
@@ -464,7 +539,9 @@ function App() {
       await navigator.clipboard.writeText(generatedContent);
       setNotification("Content copied to clipboard!");
     } catch {
-      setError("Unable to copy content. Please select and copy it manually.");
+      setError(
+        "Unable to copy content. Please select and copy it manually."
+      );
     }
   };
 
@@ -501,6 +578,7 @@ function App() {
     setAudience(item.audience);
     setGeneratedContent(item.content);
     setCurrentContentId(item.id);
+    setPreviewItem(null);
     setActivePage("AI Writer");
   };
 
@@ -510,11 +588,25 @@ function App() {
         item.id === id ? { ...item, favorite: !item.favorite } : item
       )
     );
+
+    setPreviewItem((previous) =>
+      previous?.id === id
+        ? { ...previous, favorite: !previous.favorite }
+        : previous
+    );
   };
 
   const deleteHistoryItem = (id: string) => {
     setHistory((previous) => previous.filter((item) => item.id !== id));
-    if (currentContentId === id) setCurrentContentId(null);
+
+    if (currentContentId === id) {
+      setCurrentContentId(null);
+    }
+
+    if (previewItem?.id === id) {
+      setPreviewItem(null);
+    }
+
     setNotification("Content removed from history.");
   };
 
@@ -1708,22 +1800,56 @@ function App() {
                 <Typography fontWeight={700} variant="subtitle2" mb={1.5}>
                   AI Writing Assistant
                 </Typography>
+
                 <Stack direction="row" flexWrap="wrap" gap={1}>
-                  <Button size="small" variant="outlined" startIcon={<EditOutlined />} disabled={editLoading || loading} onClick={() => handleEditContent("rewrite")}>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<EditOutlined />}
+                    disabled={editLoading || loading}
+                    onClick={() => handleEditContent("rewrite")}
+                  >
                     Rewrite
                   </Button>
-                  <Button size="small" variant="outlined" startIcon={<ArticleOutlined />} disabled={editLoading || loading} onClick={() => handleEditContent("expand")}>
+
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<ArticleOutlined />}
+                    disabled={editLoading || loading}
+                    onClick={() => handleEditContent("expand")}
+                  >
                     Expand
                   </Button>
-                  <Button size="small" variant="outlined" startIcon={<DescriptionOutlined />} disabled={editLoading || loading} onClick={() => handleEditContent("shorten")}>
+
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<DescriptionOutlined />}
+                    disabled={editLoading || loading}
+                    onClick={() => handleEditContent("shorten")}
+                  >
                     Shorten
                   </Button>
-                  <Button size="small" variant="outlined" startIcon={<CheckCircleOutline />} disabled={editLoading || loading} onClick={() => handleEditContent("grammar")}>
+
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<CheckCircleOutline />}
+                    disabled={editLoading || loading}
+                    onClick={() => handleEditContent("grammar")}
+                  >
                     Improve Grammar
                   </Button>
                 </Stack>
+
                 {editLoading && (
-                  <Stack direction="row" alignItems="center" spacing={1} mt={2}>
+                  <Stack
+                    direction="row"
+                    alignItems="center"
+                    spacing={1}
+                    mt={2}
+                  >
                     <CircularProgress size={18} />
                     <Typography variant="body2" color="text.secondary">
                       AI is editing your content...
@@ -1838,8 +1964,7 @@ function App() {
       </Card>
     </Stack>
   );
-
-  // SEO Studio
+    // SEO Studio
   const renderSeoStudio = () => (
     <Stack spacing={3}>
       <Box
@@ -1864,17 +1989,20 @@ function App() {
               fontWeight: 700,
             }}
           />
+
           <Typography
             variant="h4"
             sx={{ fontSize: { xs: 26, md: 34 }, mb: 1 }}
           >
             Make Your Content Search-Ready
           </Typography>
+
           <Typography sx={{ color: "#D9E8FF", fontSize: 16 }}>
             Analyze your content, discover relevant keywords, and get practical
             recommendations to improve search visibility.
           </Typography>
         </Box>
+
         <AutoAwesome
           sx={{
             position: "absolute",
@@ -1892,6 +2020,7 @@ function App() {
             <Avatar sx={{ bgcolor: "primary.main" }}>
               <ArticleOutlined />
             </Avatar>
+
             <Box>
               <Typography variant="h6">Content SEO Analysis</Typography>
               <Typography variant="body2" color="text.secondary">
@@ -1910,6 +2039,7 @@ function App() {
               inputProps={{ maxLength: 200 }}
               helperText="Add a keyword you want this content to target."
             />
+
             <TextField
               label="Your Content"
               value={seoContent}
@@ -1921,11 +2051,13 @@ function App() {
               inputProps={{ maxLength: 30000 }}
               helperText={`${seoContent.length.toLocaleString()}/30,000 characters`}
             />
+
             {error && (
               <Alert severity="error" onClose={() => setError("")}>
                 {error}
               </Alert>
             )}
+
             <Button
               variant="contained"
               onClick={handleSeoAnalyze}
@@ -1950,7 +2082,9 @@ function App() {
             <Stack direction="row" alignItems="center" spacing={2}>
               <CircularProgress size={24} />
               <Box>
-                <Typography fontWeight={700}>Analyzing your content...</Typography>
+                <Typography fontWeight={700}>
+                  Analyzing your content...
+                </Typography>
                 <Typography variant="body2" color="text.secondary">
                   Finding keywords and preparing SEO recommendations.
                 </Typography>
@@ -1965,7 +2099,10 @@ function App() {
           <Box
             sx={{
               display: "grid",
-              gridTemplateColumns: { xs: "1fr", md: "minmax(180px, 0.7fr) 1.3fr" },
+              gridTemplateColumns: {
+                xs: "1fr",
+                md: "minmax(180px, 0.7fr) 1.3fr",
+              },
               gap: 2.5,
             }}
           >
@@ -1974,6 +2111,7 @@ function App() {
                 <Typography variant="subtitle2" color="text.secondary">
                   SEO CONTENT SCORE
                 </Typography>
+
                 <Typography
                   variant="h2"
                   fontWeight={900}
@@ -1988,9 +2126,11 @@ function App() {
                 >
                   {seoResult.seo_score}
                 </Typography>
+
                 <Typography variant="body2" color="text.secondary">
                   Out of 100
                 </Typography>
+
                 <Box
                   sx={{
                     height: 9,
@@ -2022,19 +2162,31 @@ function App() {
                 <Typography variant="h6" mb={1}>
                   Keyword Research
                 </Typography>
+
                 <Typography variant="caption" color="text.secondary">
                   PRIMARY KEYWORD
                 </Typography>
+
                 <Box sx={{ mt: 0.8, mb: 2 }}>
-                  <Chip color="primary" label={seoResult.primary_keyword || "Not available"} />
+                  <Chip
+                    color="primary"
+                    label={seoResult.primary_keyword || "Not available"}
+                  />
                 </Box>
+
                 <Typography variant="caption" color="text.secondary">
                   SECONDARY KEYWORDS
                 </Typography>
+
                 <Stack direction="row" flexWrap="wrap" gap={1} mt={1}>
                   {seoResult.secondary_keywords.map((keyword, index) => (
-                    <Chip key={`${keyword}-${index}`} variant="outlined" label={keyword} />
+                    <Chip
+                      key={`${keyword}-${index}`}
+                      variant="outlined"
+                      label={keyword}
+                    />
                   ))}
+
                   {seoResult.secondary_keywords.length === 0 && (
                     <Typography variant="body2" color="text.secondary">
                       No secondary keywords were returned.
@@ -2055,20 +2207,31 @@ function App() {
                 mb={1}
               >
                 <Typography variant="h6">Meta Description</Typography>
+
                 <Button
                   size="small"
                   startIcon={<ContentCopy />}
                   onClick={() =>
-                    handleCopySeoText(seoResult.meta_description, "Meta description")
+                    handleCopySeoText(
+                      seoResult.meta_description,
+                      "Meta description"
+                    )
                   }
                 >
                   Copy
                 </Button>
               </Stack>
+
               <Typography sx={{ lineHeight: 1.8 }}>
                 {seoResult.meta_description}
               </Typography>
-              <Typography variant="caption" color="text.secondary" display="block" mt={1}>
+
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                display="block"
+                mt={1}
+              >
                 {seoResult.meta_description.length} characters
               </Typography>
             </CardContent>
@@ -2079,11 +2242,18 @@ function App() {
               <Typography variant="h6" mb={2}>
                 Optimization Suggestions
               </Typography>
+
               {seoResult.suggestions.length > 0 ? (
                 <Stack spacing={1.5}>
                   {seoResult.suggestions.map((suggestion, index) => (
-                    <Stack key={index} direction="row" spacing={1.2} alignItems="flex-start">
+                    <Stack
+                      key={index}
+                      direction="row"
+                      spacing={1.2}
+                      alignItems="flex-start"
+                    >
                       <CheckCircleOutline color="primary" sx={{ mt: 0.2 }} />
+
                       <Typography variant="body2" sx={{ lineHeight: 1.7 }}>
                         {suggestion}
                       </Typography>
@@ -2108,21 +2278,29 @@ function App() {
                 mb={2}
               >
                 <Box>
-                  <Typography variant="h6">SEO-Optimized Content</Typography>
+                  <Typography variant="h6">
+                    SEO-Optimized Content
+                  </Typography>
+
                   <Typography variant="body2" color="text.secondary">
                     AI-assisted version using the analysis recommendations.
                   </Typography>
                 </Box>
+
                 <Button
                   variant="outlined"
                   startIcon={<ContentCopy />}
                   onClick={() =>
-                    handleCopySeoText(seoResult.optimized_content, "Optimized content")
+                    handleCopySeoText(
+                      seoResult.optimized_content,
+                      "Optimized content"
+                    )
                   }
                 >
                   Copy Content
                 </Button>
               </Stack>
+
               <Box
                 sx={{
                   bgcolor: "background.default",
@@ -2132,7 +2310,13 @@ function App() {
                   borderColor: "divider",
                 }}
               >
-                <Typography sx={{ whiteSpace: "pre-wrap", lineHeight: 1.85, overflowWrap: "anywhere" }}>
+                <Typography
+                  sx={{
+                    whiteSpace: "pre-wrap",
+                    lineHeight: 1.85,
+                    overflowWrap: "anywhere",
+                  }}
+                >
                   {seoResult.optimized_content}
                 </Typography>
               </Box>
@@ -2148,7 +2332,7 @@ function App() {
     <TemplateLibrary onUseTemplate={applyTemplate} />
   );
 
-  // History and favorites list
+  // Content Library and Favorites list
   const renderContentList = (items: ContentItem[]) => (
     <Stack spacing={2}>
       {items.length === 0 ? (
@@ -2158,72 +2342,293 @@ function App() {
               sx={{ fontSize: 55, color: "text.secondary", mb: 1 }}
             />
 
-            <Typography variant="h6">No content found</Typography>
+            <Typography variant="h6">
+              {activePage === "Favorites"
+                ? "No favorite content yet"
+                : "No content found"}
+            </Typography>
 
             <Typography color="text.secondary">
-              Your generated content will appear here.
+              {activePage === "Favorites"
+                ? "Save useful content to your Favorites to find it here."
+                : "Your generated content will appear here."}
             </Typography>
+
+            <Button
+              variant="outlined"
+              sx={{ mt: 2 }}
+              onClick={() => setActivePage("AI Writer")}
+            >
+              Create new content
+            </Button>
           </CardContent>
         </Card>
       ) : (
-        items.map((item) => (
-          <Card key={item.id}>
-            <CardContent>
-              <Stack
-                direction={{ xs: "column", sm: "row" }}
-                alignItems={{ xs: "flex-start", sm: "center" }}
-                justifyContent="space-between"
-                gap={2}
-              >
-                <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography variant="h6" noWrap>
-                    {item.topic}
-                  </Typography>
+        items.map((item) => {
+          const wordCount = item.content
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean).length;
 
-                  <Typography variant="caption" color="text.secondary">
-                    {new Date(item.createdAt).toLocaleString()}
-                  </Typography>
+          return (
+            <Card key={item.id}>
+              <CardContent>
+                <Stack spacing={1.5}>
+                  <Stack
+                    direction={{ xs: "column", sm: "row" }}
+                    alignItems={{ xs: "flex-start", sm: "center" }}
+                    justifyContent="space-between"
+                    gap={2}
+                  >
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Typography variant="h6" sx={{ overflowWrap: "anywhere" }}>
+                        {item.topic}
+                      </Typography>
 
-                  <Stack direction="row" flexWrap="wrap" gap={1} mt={1}>
-                    <Chip size="small" label={item.content_type} />
-                    <Chip size="small" label={item.tone} />
-                    <Chip size="small" label={item.length} />
+                      <Typography variant="caption" color="text.secondary">
+                        {new Date(item.createdAt).toLocaleString()}
+                      </Typography>
+
+                      <Stack direction="row" flexWrap="wrap" gap={1} mt={1}>
+                        <Chip size="small" label={item.content_type} />
+                        <Chip size="small" label={item.tone} />
+                        <Chip size="small" label={item.length} />
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          icon={<DescriptionOutlined />}
+                          label={`${wordCount.toLocaleString()} words`}
+                        />
+                      </Stack>
+                    </Box>
+
+                    <Stack
+                      direction="row"
+                      alignItems="center"
+                      flexWrap="wrap"
+                    >
+                      <Tooltip title="Preview content">
+                        <IconButton
+                          color="primary"
+                          onClick={() => setPreviewItem(item)}
+                          aria-label="Preview content"
+                        >
+                          <Visibility />
+                        </IconButton>
+                      </Tooltip>
+
+                      <Tooltip title="Open in AI Writer">
+                        <IconButton
+                          color="primary"
+                          onClick={() => openHistoryItem(item)}
+                          aria-label="Open content"
+                        >
+                          <EditOutlined />
+                        </IconButton>
+                      </Tooltip>
+
+                      <Tooltip
+                        title={
+                          item.favorite
+                            ? "Remove from favorites"
+                            : "Add to favorites"
+                        }
+                      >
+                        <IconButton
+                          color={item.favorite ? "error" : "default"}
+                          onClick={() => toggleFavorite(item.id)}
+                          aria-label="Toggle favorite"
+                        >
+                          {item.favorite ? <Favorite /> : <FavoriteBorder />}
+                        </IconButton>
+                      </Tooltip>
+
+                      <Tooltip title="Delete content">
+                        <IconButton
+                          color="error"
+                          onClick={() => deleteHistoryItem(item.id)}
+                          aria-label="Delete content"
+                        >
+                          <DeleteOutline />
+                        </IconButton>
+                      </Tooltip>
+                    </Stack>
                   </Stack>
-                </Box>
 
-                <Stack direction="row" alignItems="center">
-                  <Tooltip title="Open content">
-                    <IconButton
-                      color="primary"
-                      onClick={() => openHistoryItem(item)}
-                    >
-                      <EditOutlined />
-                    </IconButton>
-                  </Tooltip>
+                  <Divider />
 
-                  <Tooltip title="Favorite">
-                    <IconButton
-                      color={item.favorite ? "error" : "default"}
-                      onClick={() => toggleFavorite(item.id)}
-                    >
-                      {item.favorite ? <Favorite /> : <FavoriteBorder />}
-                    </IconButton>
-                  </Tooltip>
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{
+                      whiteSpace: "pre-wrap",
+                      overflowWrap: "anywhere",
+                      display: "-webkit-box",
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: "vertical",
+                      overflow: "hidden",
+                      lineHeight: 1.7,
+                    }}
+                  >
+                    {item.content}
+                  </Typography>
 
-                  <Tooltip title="Delete">
-                    <IconButton
-                      color="error"
-                      onClick={() => deleteHistoryItem(item.id)}
+                  <Stack direction="row" justifyContent="flex-end">
+                    <Button
+                      size="small"
+                      endIcon={<ArrowForward />}
+                      onClick={() => setPreviewItem(item)}
                     >
-                      <DeleteOutline />
-                    </IconButton>
-                  </Tooltip>
+                      Read full content
+                    </Button>
+                  </Stack>
                 </Stack>
-              </Stack>
-            </CardContent>
-          </Card>
-        ))
+              </CardContent>
+            </Card>
+          );
+        })
       )}
+    </Stack>
+  );
+
+  // Content Library page
+  const renderHistory = () => (
+    <Stack spacing={3}>
+      <Box>
+        <Typography variant="h5" fontWeight={800}>
+          Content Library
+        </Typography>
+
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          Search, organize, preview, and manage all your generated content.
+        </Typography>
+      </Box>
+
+      <Card>
+        <CardContent>
+          <Stack spacing={2}>
+            <TextField
+              fullWidth
+              size="small"
+              placeholder="Search by topic or content..."
+              value={historySearch}
+              onChange={(e) => setHistorySearch(e.target.value)}
+              InputProps={{
+                startAdornment: (
+                  <Search sx={{ mr: 1, color: "text.secondary" }} />
+                ),
+                endAdornment: historySearch ? (
+                  <IconButton
+                    size="small"
+                    onClick={() => setHistorySearch("")}
+                    aria-label="Clear search"
+                  >
+                    <Clear />
+                  </IconButton>
+                ) : undefined,
+              }}
+            />
+
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: {
+                  xs: "1fr",
+                  sm: "repeat(3, minmax(0, 1fr))",
+                },
+                gap: 2,
+              }}
+            >
+              <FormControl fullWidth size="small">
+                <InputLabel>Content Type</InputLabel>
+                <Select
+                  label="Content Type"
+                  value={historyTypeFilter}
+                  onChange={(e: SelectChangeEvent) =>
+                    setHistoryTypeFilter(e.target.value)
+                  }
+                >
+                  <MenuItem value="All">All content types</MenuItem>
+                  <MenuItem value="Blog Post">Blog Post</MenuItem>
+                  <MenuItem value="Essay">Essay</MenuItem>
+                  <MenuItem value="Social Media Post">
+                    Social Media Post
+                  </MenuItem>
+                  <MenuItem value="Product Description">
+                    Product Description
+                  </MenuItem>
+                </Select>
+              </FormControl>
+
+              <FormControl fullWidth size="small">
+                <InputLabel>Writing Tone</InputLabel>
+                <Select
+                  label="Writing Tone"
+                  value={historyToneFilter}
+                  onChange={(e: SelectChangeEvent) =>
+                    setHistoryToneFilter(e.target.value)
+                  }
+                >
+                  <MenuItem value="All">All tones</MenuItem>
+                  <MenuItem value="Professional">Professional</MenuItem>
+                  <MenuItem value="Friendly">Friendly</MenuItem>
+                  <MenuItem value="Persuasive">Persuasive</MenuItem>
+                  <MenuItem value="Academic">Academic</MenuItem>
+                  <MenuItem value="Creative">Creative</MenuItem>
+                </Select>
+              </FormControl>
+
+              <FormControl fullWidth size="small">
+                <InputLabel>Sort By</InputLabel>
+                <Select
+                  label="Sort By"
+                  value={historySort}
+                  onChange={(e: SelectChangeEvent) =>
+                    setHistorySort(e.target.value)
+                  }
+                >
+                  <MenuItem value="newest">Newest first</MenuItem>
+                  <MenuItem value="oldest">Oldest first</MenuItem>
+                  <MenuItem value="alphabetical">Alphabetical</MenuItem>
+                </Select>
+              </FormControl>
+            </Box>
+
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              justifyContent="space-between"
+              alignItems={{ xs: "flex-start", sm: "center" }}
+              gap={1}
+            >
+              <Typography variant="body2" color="text.secondary">
+                Showing {filteredLibraryHistory.length} of {history.length}{" "}
+                content items
+              </Typography>
+
+              <Button
+                size="small"
+                startIcon={<Clear />}
+                onClick={() => {
+                  setHistorySearch("");
+                  setHistoryTypeFilter("All");
+                  setHistoryToneFilter("All");
+                  setHistorySort("newest");
+                }}
+                disabled={
+                  !historySearch &&
+                  historyTypeFilter === "All" &&
+                  historyToneFilter === "All" &&
+                  historySort === "newest"
+                }
+              >
+                Clear filters
+              </Button>
+            </Stack>
+          </Stack>
+        </CardContent>
+      </Card>
+
+      {renderContentList(filteredLibraryHistory)}
     </Stack>
   );
 
@@ -2464,7 +2869,7 @@ function App() {
 
             {activePage === "Templates" && renderTemplates()}
 
-            {activePage === "History" && renderContentList(history)}
+            {activePage === "History" && renderHistory()}
 
             {activePage === "Favorites" && renderContentList(favoriteItems)}
 
@@ -2500,11 +2905,103 @@ function App() {
               . All rights reserved.
             </Typography>
 
-            <Typography variant="caption" color="text.secondary">
-            </Typography>
+            <Typography variant="caption" color="text.secondary" />
           </Box>
         </Box>
       </Box>
+
+      {/* Full content preview dialog */}
+      <Dialog
+        open={Boolean(previewItem)}
+        onClose={() => setPreviewItem(null)}
+        fullWidth
+        maxWidth="md"
+      >
+        {previewItem && (
+          <>
+            <DialogTitle sx={{ pr: 7 }}>
+              <Typography variant="h6" fontWeight={800}>
+                {previewItem.topic}
+              </Typography>
+
+              <Typography variant="caption" color="text.secondary">
+                {new Date(previewItem.createdAt).toLocaleString()}
+              </Typography>
+
+              <IconButton
+                onClick={() => setPreviewItem(null)}
+                aria-label="Close preview"
+                sx={{ position: "absolute", right: 12, top: 12 }}
+              >
+                <Clear />
+              </IconButton>
+            </DialogTitle>
+
+            <DialogContent dividers>
+              <Stack
+                direction="row"
+                flexWrap="wrap"
+                gap={1}
+                sx={{ mb: 2 }}
+              >
+                <Chip size="small" label={previewItem.content_type} />
+                <Chip size="small" label={previewItem.tone} />
+                <Chip size="small" label={previewItem.length} />
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label={`${previewItem.content.trim().split(/\s+/).filter(Boolean).length.toLocaleString()} words`}
+                />
+              </Stack>
+
+              <Typography
+                sx={{
+                  whiteSpace: "pre-wrap",
+                  lineHeight: 1.9,
+                  overflowWrap: "anywhere",
+                }}
+              >
+                {previewItem.content}
+              </Typography>
+            </DialogContent>
+
+            <DialogActions
+              sx={{
+                p: 2,
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 1,
+              }}
+            >
+              <Button
+                color={previewItem.favorite ? "error" : "primary"}
+                startIcon={
+                  previewItem.favorite ? <Favorite /> : <FavoriteBorder />
+                }
+                onClick={() => toggleFavorite(previewItem.id)}
+              >
+                {previewItem.favorite
+                  ? "Remove Favorite"
+                  : "Add to Favorites"}
+              </Button>
+
+              <Stack direction="row" spacing={1}>
+                <Button onClick={() => setPreviewItem(null)}>
+                  Close
+                </Button>
+
+                <Button
+                  variant="contained"
+                  startIcon={<EditOutlined />}
+                  onClick={() => openHistoryItem(previewItem)}
+                >
+                  Open in AI Writer
+                </Button>
+              </Stack>
+            </DialogActions>
+          </>
+        )}
+      </Dialog>
 
       <Snackbar
         open={Boolean(notification)}
@@ -2517,5 +3014,3 @@ function App() {
 }
 
 export default App;
-
-
