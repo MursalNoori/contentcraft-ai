@@ -245,9 +245,12 @@ function App() {
 
   // Content preview
   const [previewItem, setPreviewItem] = useState<ContentItem | null>(null);
-
-  // Content Library multi-selection
+  // Content Library multi-selection and bulk-action dialogs
   const [selectedContentIds, setSelectedContentIds] = useState<string[]>([]);
+  const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
+  const [bulkTagDialogOpen, setBulkTagDialogOpen] = useState(false);
+  const [bulkTagInput, setBulkTagInput] = useState("");
+  const [bulkTagMode, setBulkTagMode] = useState<"add" | "remove" | "replace">("add");
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -786,36 +789,174 @@ const matchesTag =
 
     setNotification("Content removed from history.");
   };
+  // Toggle selection of one content item
+const handleToggleContentSelection = (id: string) => {
+  setSelectedContentIds((previous) =>
+    previous.includes(id)
+      ? previous.filter((selectedId) => selectedId !== id)
+      : [...previous, id]
+  );
+};
 
-  const handleToggleContentSelection = (id: string) => {
+// Select or deselect all currently visible content
+const handleToggleSelectAll = () => {
+  const visibleIds = filteredLibraryHistory.map((item) => item.id);
+
+  const allSelected =
+    visibleIds.length > 0 &&
+    visibleIds.every((id) => selectedContentIds.includes(id));
+
+  if (allSelected) {
     setSelectedContentIds((previous) =>
-      previous.includes(id)
-        ? previous.filter((selectedId) => selectedId !== id)
-        : [...previous, id]
+      previous.filter((id) => !visibleIds.includes(id))
     );
-  };
+  } else {
+    setSelectedContentIds((previous) =>
+      Array.from(new Set([...previous, ...visibleIds]))
+    );
+  }
+};
 
-  const handleToggleSelectAll = () => {
-    const visibleIds = filteredLibraryHistory.map((item) => item.id);
-    const allSelected =
-      visibleIds.length > 0 &&
-      visibleIds.every((id) => selectedContentIds.includes(id));
+// Clear all selections
+const handleClearSelection = () => {
+  setSelectedContentIds([]);
+};
 
-    if (allSelected) {
-      setSelectedContentIds((previous) =>
-        previous.filter((id) => !visibleIds.includes(id))
-      );
-    } else {
-      setSelectedContentIds((previous) =>
-        Array.from(new Set([...previous, ...visibleIds]))
-      );
+// Selected items are always resolved from the latest history state.
+const getSelectedContent = () =>
+  history.filter((item) => selectedContentIds.includes(item.id));
+
+const handleBulkDelete = () => {
+  const selectedIds = new Set(selectedContentIds);
+  const selectedCount = selectedIds.size;
+
+  if (selectedCount === 0) return;
+
+  setHistory((previous) =>
+    previous.filter((item) => !selectedIds.has(item.id))
+  );
+
+  if (currentContentId && selectedIds.has(currentContentId)) {
+    setCurrentContentId(null);
+  }
+
+  setPreviewItem((previous) =>
+    previous && selectedIds.has(previous.id) ? null : previous
+  );
+
+  setSelectedContentIds([]);
+  setBulkDeleteDialogOpen(false);
+  setNotification(`${selectedCount} content item${selectedCount === 1 ? "" : "s"} deleted.`);
+};
+
+const handleBulkAssignFolder = (folderId: string) => {
+  if (selectedContentIds.length === 0) return;
+
+  const selectedIds = new Set(selectedContentIds);
+  setHistory((previous) =>
+    previous.map((item) =>
+      selectedIds.has(item.id)
+        ? { ...item, folderId: folderId === "None" ? null : folderId }
+        : item
+    )
+  );
+
+  const folderName = folderId === "None"
+    ? "No folder"
+    : folders.find((folder) => folder.id === folderId)?.name ?? "the selected folder";
+  setNotification(`${selectedIds.size} item${selectedIds.size === 1 ? "" : "s"} moved to ${folderName}.`);
+};
+
+const handleOpenBulkTagDialog = () => {
+  setBulkTagInput("");
+  setBulkTagMode("add");
+  setBulkTagDialogOpen(true);
+};
+
+const handleBulkSaveTags = () => {
+  const requestedTags: string[] = Array.from(
+    new Set<string>(
+      bulkTagInput
+        .split(",")
+        .map((tag) => tag.trim().replace(/^#/, ""))
+        .filter(Boolean)
+    )
+  );
+
+  if (selectedContentIds.length === 0 || requestedTags.length === 0) return;
+
+  const selectedIds = new Set(selectedContentIds);
+  setHistory((previous) =>
+    previous.map((item) => {
+      if (!selectedIds.has(item.id)) return item;
+
+      const currentTags = item.tags ?? [];
+      let nextTags: string[];
+
+      if (bulkTagMode === "replace") {
+        nextTags = requestedTags;
+      } else if (bulkTagMode === "remove") {
+        const removeSet = new Set(requestedTags.map((tag) => tag.toLowerCase()));
+        nextTags = currentTags.filter((tag) => !removeSet.has(tag.toLowerCase()));
+      } else {
+        nextTags = Array.from(new Set([...currentTags, ...requestedTags]));
+      }
+
+      return { ...item, tags: nextTags };
+    })
+  );
+
+  if (bulkTagMode !== "remove") {
+    setAvailableTags((previous) =>
+      Array.from(new Set([...previous, ...requestedTags]))
+    );
+  }
+
+  setBulkTagDialogOpen(false);
+  setBulkTagInput("");
+  setNotification(
+    `${bulkTagMode === "add" ? "Added tags to" : bulkTagMode === "remove" ? "Removed tags from" : "Updated tags for"} ${selectedIds.size} item${selectedIds.size === 1 ? "" : "s"}.`
+  );
+};
+
+const handleExportSelected = (format: "txt" | "md") => {
+  const selectedItems = getSelectedContent();
+  if (selectedItems.length === 0) return;
+
+  const exportedContent = selectedItems.map((item) => {
+    const metadata = [
+      `Topic: ${item.topic}`,
+      `Content type: ${item.content_type}`,
+      `Tone: ${item.tone}`,
+      `Length: ${item.length}`,
+      `Audience: ${item.audience}`,
+      `Created: ${new Date(item.createdAt).toLocaleString()}`,
+      `Folder: ${folders.find((folder) => folder.id === item.folderId)?.name ?? "None"}`,
+      `Tags: ${(item.tags ?? []).join(", ") || "None"}`,
+    ];
+
+    if (format === "md") {
+      return `# ${item.topic}\n\n${metadata.map((line) => `- ${line}`).join("\n")}\n\n${item.content}`;
     }
-  };
 
-  const handleClearSelection = () => {
-    setSelectedContentIds([]);
-  };
+    return `${item.topic}\n${"=".repeat(Math.min(Math.max(item.topic.length, 8), 80))}\n${metadata.join("\n")}\n\n${item.content}`;
+  }).join(format === "md" ? "\n\n---\n\n" : "\n\n\n");
 
+  const mimeType = format === "md"
+    ? "text/markdown;charset=utf-8"
+    : "text/plain;charset=utf-8";
+  const blob = new Blob(["\uFEFF", exportedContent], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `contentcraft-selected-${new Date().toISOString().slice(0, 10)}.${format}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+  setNotification(`${selectedItems.length} item${selectedItems.length === 1 ? "" : "s"} exported as .${format}.`);
+};
   const applyTemplate = (template: Template) => {
     setTopic(template.topic);
     setContentType(template.contentType);
@@ -2576,27 +2717,35 @@ const matchesTag =
             .filter(Boolean).length;
 
           return (
-            <Card
-              key={item.id}
-              sx={{
-                border: selectedContentIds.includes(item.id) ? "1px solid" : undefined,
-                borderColor: selectedContentIds.includes(item.id) ? "primary.main" : undefined,
-              }}
-            >
-              <CardContent>
-                {activePage === "History" && (
-                  <Box sx={{ display: "flex", alignItems: "center", mb: 1 }}>
-                    <Checkbox
-                      checked={selectedContentIds.includes(item.id)}
-                      onChange={() => handleToggleContentSelection(item.id)}
-                      inputProps={{ "aria-label": `Select ${item.topic}` }}
-                    />
-                    <Typography variant="body2" color="text.secondary">
-                      Select this content
-                    </Typography>
-                  </Box>
-                )}
-                <Stack spacing={1.5}>
+<Card
+  key={item.id}
+  sx={{
+    border: selectedContentIds.includes(item.id)
+      ? "2px solid"
+      : undefined,
+    borderColor: selectedContentIds.includes(item.id)
+      ? "primary.main"
+      : undefined,
+  }}
+>
+  <CardContent>
+    <Stack spacing={1.5}>
+      {activePage === "History" && (
+        <Stack direction="row" alignItems="center" spacing={1}>
+          <Checkbox
+            checked={selectedContentIds.includes(item.id)}
+            onChange={() => handleToggleContentSelection(item.id)}
+            color="primary"
+            inputProps={{
+              "aria-label": `Select ${item.topic}`,
+            }}
+          />
+          <Typography variant="body2" color="text.secondary">
+            Select content
+          </Typography>
+        </Stack>
+      )}
+      <Stack spacing={1.5}>
                   <Stack
                     direction={{ xs: "column", sm: "row" }}
                     alignItems={{ xs: "flex-start", sm: "center" }}
@@ -2787,7 +2936,8 @@ const matchesTag =
                     </Button>
                   </Stack>
                 </Stack>
-              </CardContent>
+              </Stack>
+            </CardContent>
             </Card>
           );
         })
@@ -3050,14 +3200,15 @@ const matchesTag =
         </CardContent>
       </Card>
 
-      {filteredLibraryHistory.length > 0 && (
-        <Card>
-          <CardContent>
+      {/* Multi-selection and bulk actions */}
+      <Card>
+        <CardContent>
+          <Stack spacing={2}>
             <Stack
               direction={{ xs: "column", sm: "row" }}
               alignItems={{ xs: "flex-start", sm: "center" }}
               justifyContent="space-between"
-              gap={1.5}
+              gap={2}
             >
               <Stack direction="row" alignItems="center" spacing={1}>
                 <Checkbox
@@ -3076,31 +3227,116 @@ const matchesTag =
                     )
                   }
                   onChange={handleToggleSelectAll}
+                  disabled={filteredLibraryHistory.length === 0}
+                  color="primary"
                   inputProps={{ "aria-label": "Select all visible content" }}
                 />
                 <Typography variant="body2" fontWeight={700}>
-                  Select all visible ({filteredLibraryHistory.length})
+                  Select all visible content
                 </Typography>
+              </Stack>
+
+              <Stack direction="row" alignItems="center" spacing={1}>
                 <Chip
-                  size="small"
-                  color={selectedContentIds.length > 0 ? "primary" : "default"}
+                  color="primary"
+                  variant="outlined"
                   label={`${selectedContentIds.length} selected`}
                 />
+                <Button
+                  size="small"
+                  onClick={handleClearSelection}
+                  disabled={selectedContentIds.length === 0}
+                >
+                  Clear selection
+                </Button>
               </Stack>
-              <Button
-                size="small"
-                startIcon={<Clear />}
-                onClick={handleClearSelection}
-                disabled={selectedContentIds.length === 0}
-              >
-                Clear selection
-              </Button>
             </Stack>
-          </CardContent>
-        </Card>
-      )}
 
-      {renderContentList(filteredLibraryHistory)}
+            {selectedContentIds.length > 0 && (
+              <>
+                <Divider />
+                <Typography variant="subtitle2" fontWeight={700}>
+                  Bulk actions
+                </Typography>
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: {
+                      xs: "1fr",
+                      sm: "repeat(2, minmax(0, 1fr))",
+                      lg: "repeat(4, minmax(0, 1fr))",
+                    },
+                    gap: 1.5,
+                  }}
+                >
+                  <FormControl size="small" fullWidth>
+                    <InputLabel id="bulk-folder-label">Move to folder</InputLabel>
+                    <Select
+                      labelId="bulk-folder-label"
+                      label="Move to folder"
+                      value=""
+                      displayEmpty
+                      onChange={(event: SelectChangeEvent) =>
+                        handleBulkAssignFolder(event.target.value)
+                      }
+                    >
+                      <MenuItem value="" disabled>
+                        Choose a folder
+                      </MenuItem>
+                      <MenuItem value="None">No folder</MenuItem>
+                      {folders.map((folder) => (
+                        <MenuItem key={folder.id} value={folder.id}>
+                          {folder.name}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+
+                  <Button
+                    fullWidth
+                    variant="outlined"
+                    startIcon={<MenuBook />}
+                    onClick={handleOpenBulkTagDialog}
+                  >
+                    Manage tags
+                  </Button>
+
+                  <Button
+                    fullWidth
+                    variant="outlined"
+                    startIcon={<Download />}
+                    onClick={() => handleExportSelected("txt")}
+                  >
+                    Export .TXT
+                  </Button>
+
+                  <Button
+                    fullWidth
+                    variant="outlined"
+                    startIcon={<Download />}
+                    onClick={() => handleExportSelected("md")}
+                  >
+                    Export .MD
+                  </Button>
+                </Box>
+
+                <Stack direction="row" justifyContent="flex-end">
+                  <Button
+                    color="error"
+                    variant="outlined"
+                    startIcon={<DeleteOutline />}
+                    onClick={() => setBulkDeleteDialogOpen(true)}
+                  >
+                    Delete selected ({selectedContentIds.length})
+                  </Button>
+                </Stack>
+              </>
+            )}
+          </Stack>
+        </CardContent>
+      </Card>
+
+{renderContentList(filteredLibraryHistory)}
     </Stack>
   );
 
@@ -3474,6 +3710,83 @@ const matchesTag =
               </>
           )}
         </Dialog>
+        {/* Confirm bulk deletion */}
+        <Dialog
+          open={bulkDeleteDialogOpen}
+          onClose={() => setBulkDeleteDialogOpen(false)}
+          fullWidth
+          maxWidth="xs"
+        >
+          <DialogTitle>Delete selected content?</DialogTitle>
+          <DialogContent>
+            <Typography color="text.secondary">
+              This will permanently remove {selectedContentIds.length} selected
+              content item{selectedContentIds.length === 1 ? "" : "s"} from your
+              Content Library. This action cannot be undone.
+            </Typography>
+          </DialogContent>
+          <DialogActions sx={{ p: 2 }}>
+            <Button onClick={() => setBulkDeleteDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button color="error" variant="contained" onClick={handleBulkDelete}>
+              Delete selected
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Bulk tag management */}
+        <Dialog
+          open={bulkTagDialogOpen}
+          onClose={() => setBulkTagDialogOpen(false)}
+          fullWidth
+          maxWidth="sm"
+        >
+          <DialogTitle>Manage tags for selected content</DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+              Apply a tag change to all {selectedContentIds.length} selected
+              content items. Separate multiple tags with commas.
+            </Typography>
+            <FormControl fullWidth size="small" sx={{ mb: 2, mt: 1 }}>
+              <InputLabel id="bulk-tag-mode-label">Action</InputLabel>
+              <Select
+                labelId="bulk-tag-mode-label"
+                label="Action"
+                value={bulkTagMode}
+                onChange={(event: SelectChangeEvent) =>
+                  setBulkTagMode(event.target.value as "add" | "remove" | "replace")
+                }
+              >
+                <MenuItem value="add">Add tags (keep existing tags)</MenuItem>
+                <MenuItem value="remove">Remove these tags</MenuItem>
+                <MenuItem value="replace">Replace all existing tags</MenuItem>
+              </Select>
+            </FormControl>
+            <TextField
+              autoFocus
+              fullWidth
+              multiline
+              minRows={3}
+              label="Tags"
+              placeholder="marketing, SEO, blog"
+              value={bulkTagInput}
+              onChange={(event) => setBulkTagInput(event.target.value)}
+              helperText="Enter one or more comma-separated tags. A leading # is optional."
+            />
+          </DialogContent>
+          <DialogActions sx={{ p: 2 }}>
+            <Button onClick={() => setBulkTagDialogOpen(false)}>Cancel</Button>
+            <Button
+              variant="contained"
+              onClick={handleBulkSaveTags}
+              disabled={!bulkTagInput.split(",").some((tag) => tag.trim())}
+            >
+              Apply to selected
+            </Button>
+          </DialogActions>
+        </Dialog>
+
         {/* Create and rename folder dialog */}
         <Dialog
           open={folderDialogOpen}
