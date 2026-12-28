@@ -11,6 +11,7 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
   CircularProgress,
   CssBaseline,
@@ -244,6 +245,9 @@ function App() {
 
   // Content preview
   const [previewItem, setPreviewItem] = useState<ContentItem | null>(null);
+
+  // Content Library multi-selection
+  const [selectedContentIds, setSelectedContentIds] = useState<string[]>([]);
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -770,6 +774,7 @@ const matchesTag =
 
   const deleteHistoryItem = (id: string) => {
     setHistory((previous) => previous.filter((item) => item.id !== id));
+    setSelectedContentIds((previous) => previous.filter((selectedId) => selectedId !== id));
 
     if (currentContentId === id) {
       setCurrentContentId(null);
@@ -780,6 +785,35 @@ const matchesTag =
     }
 
     setNotification("Content removed from history.");
+  };
+
+  const handleToggleContentSelection = (id: string) => {
+    setSelectedContentIds((previous) =>
+      previous.includes(id)
+        ? previous.filter((selectedId) => selectedId !== id)
+        : [...previous, id]
+    );
+  };
+
+  const handleToggleSelectAll = () => {
+    const visibleIds = filteredLibraryHistory.map((item) => item.id);
+    const allSelected =
+      visibleIds.length > 0 &&
+      visibleIds.every((id) => selectedContentIds.includes(id));
+
+    if (allSelected) {
+      setSelectedContentIds((previous) =>
+        previous.filter((id) => !visibleIds.includes(id))
+      );
+    } else {
+      setSelectedContentIds((previous) =>
+        Array.from(new Set([...previous, ...visibleIds]))
+      );
+    }
+  };
+
+  const handleClearSelection = () => {
+    setSelectedContentIds([]);
   };
 
   const applyTemplate = (template: Template) => {
@@ -2542,8 +2576,26 @@ const matchesTag =
             .filter(Boolean).length;
 
           return (
-            <Card key={item.id}>
+            <Card
+              key={item.id}
+              sx={{
+                border: selectedContentIds.includes(item.id) ? "1px solid" : undefined,
+                borderColor: selectedContentIds.includes(item.id) ? "primary.main" : undefined,
+              }}
+            >
               <CardContent>
+                {activePage === "History" && (
+                  <Box sx={{ display: "flex", alignItems: "center", mb: 1 }}>
+                    <Checkbox
+                      checked={selectedContentIds.includes(item.id)}
+                      onChange={() => handleToggleContentSelection(item.id)}
+                      inputProps={{ "aria-label": `Select ${item.topic}` }}
+                    />
+                    <Typography variant="body2" color="text.secondary">
+                      Select this content
+                    </Typography>
+                  </Box>
+                )}
                 <Stack spacing={1.5}>
                   <Stack
                     direction={{ xs: "column", sm: "row" }}
@@ -2997,6 +3049,56 @@ const matchesTag =
           </Stack>
         </CardContent>
       </Card>
+
+      {filteredLibraryHistory.length > 0 && (
+        <Card>
+          <CardContent>
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              alignItems={{ xs: "flex-start", sm: "center" }}
+              justifyContent="space-between"
+              gap={1.5}
+            >
+              <Stack direction="row" alignItems="center" spacing={1}>
+                <Checkbox
+                  checked={
+                    filteredLibraryHistory.length > 0 &&
+                    filteredLibraryHistory.every((item) =>
+                      selectedContentIds.includes(item.id)
+                    )
+                  }
+                  indeterminate={
+                    filteredLibraryHistory.some((item) =>
+                      selectedContentIds.includes(item.id)
+                    ) &&
+                    !filteredLibraryHistory.every((item) =>
+                      selectedContentIds.includes(item.id)
+                    )
+                  }
+                  onChange={handleToggleSelectAll}
+                  inputProps={{ "aria-label": "Select all visible content" }}
+                />
+                <Typography variant="body2" fontWeight={700}>
+                  Select all visible ({filteredLibraryHistory.length})
+                </Typography>
+                <Chip
+                  size="small"
+                  color={selectedContentIds.length > 0 ? "primary" : "default"}
+                  label={`${selectedContentIds.length} selected`}
+                />
+              </Stack>
+              <Button
+                size="small"
+                startIcon={<Clear />}
+                onClick={handleClearSelection}
+                disabled={selectedContentIds.length === 0}
+              >
+                Clear selection
+              </Button>
+            </Stack>
+          </CardContent>
+        </Card>
+      )}
 
       {renderContentList(filteredLibraryHistory)}
     </Stack>
